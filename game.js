@@ -1,5 +1,5 @@
 document.getElementById('lobby-rules-text').innerHTML =
-  `<b>Luật chơi:</b> Map 35&times;35 ngẫu nhiên. Người Bắt có kỹ năng <b>⚡ Tăng Tốc ${SEEKER_BOOST_DURATION}s</b> (hồi ${SEEKER_BOOST_COOLDOWN}s) và phát <b>ánh sáng đỏ</b> khi lại gần. Bị bắt vào <b>Lồng Giam</b> khóa cứu <b>${JAIL_LOCK_SECONDS}s</b>. Nhặt <b>🔦 Đèn Pin</b> (tối đa ${MAX_ITEMS_TOTAL} cây) làm <b>chói trắng ${BLIND_DURATION}s</b>. Còn <b>1 phút cuối</b>: Người Bắt tăng tốc cố định, Thấu Thị nháy <b>${XRAY_ON_SEC}s/${XRAY_OFF_SEC}s</b> và bị bắt thua ngay!`;
+  `<b>Luật chơi:</b> Map 35&times;35 ngẫu nhiên. Người Chạy có <b>${HIDER_MAX_HEARTS} ❤️ Trái Tim</b>: bị bắt sẽ mất <b>1 ❤️</b> và vào <b>Lồng Giam</b> khóa cứu <b>${JAIL_LOCK_SECONDS}s</b> (bị bắt lần 3 hết tim sẽ <b>chết ngay</b>!). Người Bắt có kỹ năng <b>⚡ Tăng Tốc ${SEEKER_BOOST_DURATION}s</b> (hồi ${SEEKER_BOOST_COOLDOWN}s). Nhặt <b>🔦 Đèn Pin</b> (tối đa ${MAX_ITEMS_TOTAL} cây) làm <b>chói trắng ${BLIND_DURATION}s</b>. Còn <b>1 phút cuối</b>: Người Bắt tăng tốc cố định, Thấu Thị nháy <b>${XRAY_ON_SEC}s/${XRAY_OFF_SEC}s</b> và bị bắt thua ngay!`;
 
 let userSettings = { touchSens: 1.0, mouseSens: 1.0, invertY: false, bgmVol: 0.40, bgmMuted: false };
 let myCosmetics = { skin: 'white', hat: 'hutao' };
@@ -977,20 +977,21 @@ function syncPlayerMesh3D(p) {
   const lockSec = p.status === 'jailed' ? Math.ceil(p.lockTimer || 0) : 0;
   const blindSec = p.blindTimer > 0 ? Math.ceil(p.blindTimer) : 0;
   const stunSec = p.stunTimer > 0 ? Math.ceil(p.stunTimer) : 0;
-  const tagKey = `${p.status}|${lockSec}|${blindSec}|${stunSec}|${p.stunSource || ''}|${p.grace ? 1 : 0}|${secChar || ''}`;
+  const hearts = (typeof p.hearts === 'number') ? p.hearts : HIDER_MAX_HEARTS;
+  const tagKey = `${p.status}|${lockSec}|${blindSec}|${stunSec}|${p.stunSource || ''}|${p.grace ? 1 : 0}|${hearts}|${secChar || ''}`;
   if (entry.tagKey !== tagKey) {
     entry.tagKey = tagKey;
     if (entry.nameTag) { entry.mesh.remove(entry.nameTag); disposeNameTag(entry.nameTag); }
-    let label = p.name, color = '#ffffff';
+    let label = `${p.name} [${hearts}❤️]`, color = hearts <= 1 ? '#fda4af' : '#ffffff';
     const stunCol = p.stunSource === 'knight' ? '#c4b5fd' : '#38bdf8';
     if (p.role === 'seeker') {
       if (stunSec > 0) { label = `[⚡ CHOÁNG ${stunSec}s] ${p.name}`; color = stunCol; }
       else if (blindSec > 0) { label = `[⚡ CHÓI ${blindSec}s] ${p.name}`; color = '#fde047'; }
       else { label = `[BẮT] ${p.name}`; color = (secChar === 'sans' ? '#38bdf8' : (secChar === 'knight' ? '#c4b5fd' : '#ff6b6b')); }
     }
-    else if (p.status === 'jailed') { label = lockSec > 0 ? `[KHÓA ${lockSec}s] ${p.name}` : `[CỨU ĐƯỢC!] ${p.name}`; color = lockSec > 0 ? '#ff9f1c' : '#4ade80'; }
+    else if (p.status === 'jailed') { label = lockSec > 0 ? `[KHÓA ${lockSec}s · ${hearts}❤️] ${p.name}` : `[CỨU! · ${hearts}❤️] ${p.name}`; color = lockSec > 0 ? '#ff9f1c' : '#4ade80'; }
     else if (stunSec > 0) { label = `[⚡ CHOÁNG ${stunSec}s] ${p.name}`; color = stunCol; }
-    else if (p.grace) { label = `[MIỄN NHIỄM] ${p.name}`; color = '#38bdf8'; }
+    else if (p.grace) { label = `[MIỄN NHIỄM · ${hearts}❤️] ${p.name}`; color = '#38bdf8'; }
     entry.nameTag = createNameTagSprite(label, color); entry.nameTag.visible = false; entry.mesh.add(entry.nameTag);
   }
   if (entry.mesh.userData.handItem) entry.mesh.userData.handItem.visible = !!(p.hasItem && p.status === 'alive');
@@ -1026,6 +1027,7 @@ const hostBotControls = document.getElementById('host-bot-controls');
 const btnStartGame = document.getElementById('btn-start-game');
 const waitingHostText = document.getElementById('waiting-host-text');
 const hudRole = document.getElementById('hud-role');
+const hudHearts = document.getElementById('hud-hearts');
 const hudTimer = document.getElementById('hud-timer');
 const hudStats = document.getElementById('hud-stats');
 const hudItemBadge = document.getElementById('hud-item-badge');
@@ -1101,7 +1103,7 @@ function createPlayerObj(id, name, cosmetics, isBot = false) {
     wantsKnight: secretWanted === 'knight',
     sansActive: false, knightActive: false, secretChar: null, isBot,
     x: (CENTER_TILE + 0.5) * TILE_SIZE, y: (CENTER_TILE + 0.5) * TILE_SIZE,
-    yaw: 0, tpSeq: 0, role: 'hider', status: 'alive',
+    yaw: 0, tpSeq: 0, role: 'hider', status: 'alive', hearts: HIDER_MAX_HEARTS, elimReason: '',
     lockTimer: 0, graceTimer: 0, blindTimer: 0, stunTimer: 0, stunSource: 'sans', blasterCooldown: 0, shadeCooldown: 0, boostTimer: 0, boostCooldown: 0, hasItem: false,
     input: { dx: 0, dy: 0 }, moving: false, botDir: { dx: 0, dy: 0 }, botThink: 0
   };
@@ -1205,8 +1207,9 @@ function hostFinalizeMatch(endReason, seekerWonAll) {
         ? { id: p.id, name: p.name, role: 'seeker', outcome: 'win', detail: 'THẮNG (Bắt sạch toàn bộ)' }
         : { id: p.id, name: p.name, role: 'seeker', outcome: 'lose', detail: `THUA (Còn ${survivors} người sống sót)` };
     }
-    if (!seekerWonAll && p.status === 'alive') return { id: p.id, name: p.name, role: 'hider', outcome: 'win', detail: 'THẮNG (Sống sót hết giờ)' };
-    if (p.status === 'jailed') return { id: p.id, name: p.name, role: 'hider', outcome: 'lose', detail: 'THUA (Bị nhốt trong Lồng)' };
+    if (!seekerWonAll && p.status === 'alive') return { id: p.id, name: p.name, role: 'hider', outcome: 'win', detail: `THẮNG (Sống sót · ${p.hearts}❤️)` };
+    if (p.status === 'jailed') return { id: p.id, name: p.name, role: 'hider', outcome: 'lose', detail: `THUA (Bị nhốt · còn ${p.hearts}❤️)` };
+    if (p.elimReason === 'hearts') return { id: p.id, name: p.name, role: 'hider', outcome: 'lose', detail: `THUA (Hết ${HIDER_MAX_HEARTS} tim)` };
     return { id: p.id, name: p.name, role: 'hider', outcome: 'lose', detail: 'THUA (Bị bắt phút cuối)' };
   });
   hostBroadcast({ type: 'gameEnded', endReason, seekerWonAll, results });
@@ -1495,13 +1498,17 @@ function startHostGameLoop() {
         if (h.role === 'hider' && h.status === 'alive' && h.graceTimer <= 0 && Math.hypot(seeker.x - h.x, seeker.y - h.y) < PLAYER_RADIUS * 2.25) {
           h.stunTimer = 0;
           if (h.hasItem) { h.hasItem = false; hostMaintainFlashlights(); }
+          h.hearts = Math.max(0, (typeof h.hearts === 'number' ? h.hearts : HIDER_MAX_HEARTS) - 1);
           if (inFinalMin) {
-            h.status = 'eliminated'; h.lockTimer = 0; h.tpSeq++;
+            h.hearts = 0; h.status = 'eliminated'; h.elimReason = 'finalMinute'; h.lockTimer = 0; h.tpSeq++;
             hostBroadcast({ type: 'toast', message: `💀 [PHÚT CUỐI] ${h.name} bị ${seeker.name} bắt và THUA NGAY!`, style: 'danger' });
+          } else if (h.hearts <= 0) {
+            h.status = 'eliminated'; h.elimReason = 'hearts'; h.lockTimer = 0; h.tpSeq++;
+            hostBroadcast({ type: 'toast', message: `💔 ${h.name} bị bắt lần ${HIDER_MAX_HEARTS} (hết tim) và CHẾT NGAY!`, style: 'danger' });
           } else {
             h.status = 'jailed'; h.lockTimer = JAIL_LOCK_SECONDS; const a = Math.random() * Math.PI * 2;
             h.x = (CENTER_TILE + 0.5) * TILE_SIZE + Math.cos(a) * 28; h.y = (CENTER_TILE + 0.5) * TILE_SIZE + Math.sin(a) * 28; h.tpSeq++;
-            hostBroadcast({ type: 'toast', message: `⛓️ ${h.name} bị đưa vào Lồng Giam! Khóa cứu ${JAIL_LOCK_SECONDS}s!`, style: 'warning' });
+            hostBroadcast({ type: 'toast', message: `⛓️ ${h.name} bị đưa vào Lồng Giam! Còn ${h.hearts}/${HIDER_MAX_HEARTS} ❤️ (Khóa cứu ${JAIL_LOCK_SECONDS}s)`, style: 'warning' });
           }
           hostCheckMatchEnd();
         }
@@ -1592,7 +1599,7 @@ function startHostGameLoop() {
       players: players.map(p => ({
         id: p.id, name: p.name, skin: p.skin, hat: p.hat, sansActive: !!p.sansActive, knightActive: !!p.knightActive, secretChar: p.secretChar || null,
         x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, yaw: Number(p.yaw.toFixed(2)),
-        tpSeq: p.tpSeq, role: p.role, status: p.status, lockTimer: Math.ceil(p.lockTimer),
+        tpSeq: p.tpSeq, role: p.role, status: p.status, hearts: p.hearts, lockTimer: Math.ceil(p.lockTimer),
         blindTimer: Number(p.blindTimer.toFixed(1)),
         stunTimer: Number(p.stunTimer.toFixed(1)),
         stunSource: p.stunSource || 'sans',
@@ -1790,7 +1797,7 @@ btnStartGame.addEventListener('click', () => {
   const seekerIdx = Math.floor(Math.random() * list.length), spawns = validHiderSpawns.slice().sort(() => Math.random() - 0.5);
   let sIdx = 0;
   list.forEach((p, idx) => {
-    p.input = { dx: 0, dy: 0 }; p.lockTimer = 0; p.graceTimer = 0; p.blindTimer = 0; p.stunTimer = 0; p.stunSource = 'sans'; p.blasterCooldown = 0; p.shadeCooldown = 0; p.boostTimer = 0; p.boostCooldown = 0; p.hasItem = false; p.yaw = 0; p.tpSeq++;
+    p.input = { dx: 0, dy: 0 }; p.hearts = HIDER_MAX_HEARTS; p.elimReason = ''; p.lockTimer = 0; p.graceTimer = 0; p.blindTimer = 0; p.stunTimer = 0; p.stunSource = 'sans'; p.blasterCooldown = 0; p.shadeCooldown = 0; p.boostTimer = 0; p.boostCooldown = 0; p.hasItem = false; p.yaw = 0; p.tpSeq++;
     if (idx === seekerIdx) { p.role = 'seeker'; p.status = 'seeking'; p.x = (CENTER_TILE + 0.5) * TILE_SIZE; p.y = (CENTER_TILE + 0.5) * TILE_SIZE; }
     else { p.role = 'hider'; p.status = 'alive'; const sp = spawns[sIdx % spawns.length] || { r: 1, c: 1 }; sIdx++; p.x = (sp.c + 0.5) * TILE_SIZE; p.y = (sp.r + 0.5) * TILE_SIZE; }
   });
@@ -1938,6 +1945,15 @@ function updateHUD() {
   const showFlashlightHud = isAliveHider && !isHiddenChar;
   hudItemBadge.classList.toggle('hidden', !showFlashlightHud); hudItemBadge.classList.toggle('has-item', showFlashlightHud && me.hasItem);
   hudItemBadge.textContent = me.hasItem ? '🔦 ĐÈN (1/1)' : '🔦 Trống';
+
+  const isHiderRole = (me.role === 'hider');
+  const myHearts = Math.max(0, Math.min(HIDER_MAX_HEARTS, typeof me.hearts === 'number' ? me.hearts : HIDER_MAX_HEARTS));
+  hudHearts.classList.toggle('hidden', !isHiderRole);
+  if (isHiderRole) {
+    hudHearts.textContent = '❤️'.repeat(myHearts) + '🖤'.repeat(HIDER_MAX_HEARTS - myHearts);
+    hudHearts.classList.toggle('low-hearts', me.status !== 'eliminated' && myHearts === 1);
+    hudHearts.classList.toggle('no-hearts', myHearts <= 0 || me.status === 'eliminated');
+  }
 
   if (me.role === 'seeker') { const isSansS = !!me.sansActive, isKnightS = !!me.knightActive; hudRole.textContent = me.blindTimer > 0 ? `⚡ CHÓI (${me.blindTimer.toFixed(1)}s)` : (isSansS ? '🔵 NGƯỜI BẮT' : (isKnightS ? '🟣 NGƯỜI BẮT' : '🔴 NGƯỜI BẮT')); hudRole.style.borderColor = me.blindTimer > 0 ? '#fde047' : (isSansS ? '#38bdf8' : (isKnightS ? '#a78bfa' : '#ff595e')); hudRole.style.color = me.blindTimer > 0 ? '#fef08a' : (isSansS ? '#7dd3fc' : (isKnightS ? '#e9d5ff' : '#ff8a8e')); }
   else if (me.status === 'alive') { hudRole.textContent = me.grace ? '🛡️ MIỄN NHIỄM' : '⚪ NGƯỜI CHẠY'; hudRole.style.borderColor = me.grace ? '#38bdf8' : '#e5e7eb'; hudRole.style.color = me.grace ? '#7dd3fc' : '#ffffff'; }

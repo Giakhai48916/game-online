@@ -1012,3 +1012,28 @@ input[type="range"] { width: 100%; accent-color: #e3c852; height: 24px; cursor: 
     width: 86px; height: 86px; font-size: 0.92rem;
   }
 }
+
+/* Hiển thị số Trái Tim (mạng) của Người Chạy trên HUD */
+#hud-hearts {
+  background: rgba(48, 12, 18, 0.9);
+  border-color: #fb7185;
+  color: #ffe4e6;
+  letter-spacing: 2px;
+  font-size: 0.84rem;
+}
+#hud-hearts.low-hearts {
+  background: rgba(153, 27, 27, 0.94);
+  border-color: #fef08a;
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.9);
+  animation: heartPulse 0.65s infinite alternate;
+}
+#hud-hearts.no-hearts {
+  background: rgba(24, 24, 27, 0.9);
+  border-color: #71717a;
+  color: #a1a1aa;
+  opacity: 0.78;
+}
+@keyframes heartPulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.07); }
+}

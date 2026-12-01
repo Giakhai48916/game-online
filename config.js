@@ -11,6 +11,7 @@ const SEEKER_BOOST_DURATION = 5;
 const SEEKER_BOOST_COOLDOWN = 25;
 const HIDER_SPEED = 206;
 const JAIL_LOCK_SECONDS = 20;
+const HIDER_MAX_HEARTS = 3;
 const MAX_ITEMS_TOTAL = 4;
 const BLASTER_COOLDOWN = 25;
 const BLASTER_STUN_DURATION = 5;
@@ -35,7 +36,7 @@ const PLAYER_RADIUS = 15;
 const PREP_DURATION = 15;
 const FINAL_MINUTE_SEC = 60;
 const XRAY_CYCLE_SEC = XRAY_ON_SEC + XRAY_OFF_SEC;
-const ROOM_PREFIX = 'br35v13-';
+const ROOM_PREFIX = 'br35v14-';
 
 const SKINS = [
   { id: 'white',     name: 'Trắng Gốc',      hex: 0xf1f3f8, css: '#f1f3f8' },
