@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#121007" />
   <title>THE BACKROOMS 3D: Sinh Tồn 20 Người & Tủ Trang Phục</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=15" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
@@ -79,8 +79,7 @@
   <div id="lobby-screen" class="screen">
     <div class="panel lobby-panel">
       <div class="room-header">
-        <span>MÃ PHÒNG:</span>
-        <strong id="lobby-room-code">----</strong>
+        <span class="room-code-wrap">MÃ PHÒNG: <strong id="lobby-room-code">----</strong> <span id="lobby-net-status" class="net-dot online" title="Trạng thái kết nối máy chủ phòng">●</span></span>
         <div style="display:flex; gap:5px;">
           <button id="btn-copy-code" class="btn-small">Sao chép</button>
           <button id="btn-lobby-settings" class="btn-small">⚙️</button>
@@ -274,8 +273,8 @@
     </div>
   </div>
 
-  <script src="config.js"></script>
-  <script src="model.js"></script>
-  <script src="game.js"></script>
+  <script src="config.js?v=15"></script>
+  <script src="model.js?v=15"></script>
+  <script src="game.js?v=15"></script>
 </body>
 </html>

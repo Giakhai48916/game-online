@@ -1018,6 +1018,7 @@ const lobbyError = document.getElementById('lobby-error');
 const btnCreate = document.getElementById('btn-create');
 const btnJoin = document.getElementById('btn-join');
 const lobbyCodeEl = document.getElementById('lobby-room-code');
+const lobbyNetStatus = document.getElementById('lobby-net-status');
 const btnDurMinus = document.getElementById('btn-dur-minus');
 const btnDurPlus = document.getElementById('btn-dur-plus');
 const durationDisplay = document.getElementById('duration-display');
@@ -1703,50 +1704,157 @@ function setMenuLoading(loading, text) { btnCreate.disabled = loading; btnJoin.d
 btnDurMinus.addEventListener('click', () => { if (isHost && hostRoom) { hostRoom.matchDuration = Math.max(90, hostRoom.matchDuration - 30); hostEmitLobby(); } });
 btnDurPlus.addEventListener('click', () => { if (isHost && hostRoom) { hostRoom.matchDuration = Math.min(600, hostRoom.matchDuration + 30); hostEmitLobby(); } });
 
+let hostReconnectTimer = null;
+let joinAbortFn = null;
+
+function setLobbyNetBadge(state, titleText) {
+  if (!lobbyNetStatus) return;
+  lobbyNetStatus.classList.remove('online', 'reconnecting', 'offline');
+  lobbyNetStatus.classList.add(state);
+  lobbyNetStatus.title = titleText || '';
+}
+
+function clearHostReconnectTimer() {
+  if (hostReconnectTimer) { clearTimeout(hostReconnectTimer); hostReconnectTimer = null; }
+}
+
+function scheduleHostPeerReconnect(delayMs = 1500) {
+  clearHostReconnectTimer();
+  if (!isHost || !peer || peer.destroyed || !peer.disconnected) return;
+  setLobbyNetBadge('reconnecting', 'Đang kết nối lại máy chủ phòng...');
+  hostReconnectTimer = setTimeout(() => {
+    hostReconnectTimer = null;
+    if (!isHost || !peer || peer.destroyed) return;
+    if (peer.disconnected) {
+      try { peer.reconnect(); } catch (e) {}
+      scheduleHostPeerReconnect(Math.min(6000, Math.round(delayMs * 1.5)));
+    }
+  }, delayMs);
+}
+
+function wakePeerConnectionIfNeeded() {
+  if (isHost && peer && !peer.destroyed && peer.disconnected) {
+    scheduleHostPeerReconnect(400);
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wakePeerConnectionIfNeeded(); });
+window.addEventListener('online', wakePeerConnectionIfNeeded);
+
+function describePeerError(err, code = '') {
+  const t = err?.type || '';
+  if (t === 'peer-unavailable') return `Không tìm thấy phòng ${code}! (Kiểm tra lại mã hoặc bảo Chủ phòng giữ tab game mở)`;
+  if (t === 'unavailable-id') return 'Mã phòng vừa bị trùng, đang tạo mã khác...';
+  if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') {
+    return 'Máy chủ tín hiệu tạm chập chờn — thử bấm lại sau 2 giây!';
+  }
+  if (t === 'webrtc') return 'Trình duyệt/Wi-Fi đang chặn WebRTC, đang thử chuyển tuyến...';
+  return `Lỗi kết nối (${t || 'unknown'}). Hãy thử bấm lại!`;
+}
+
+function resetPreviousNetworkSession() {
+  clearHostReconnectTimer();
+  if (joinAbortFn) { joinAbortFn(); joinAbortFn = null; }
+  for (const pid in guestConns) {
+    try { guestConns[pid]?.close(); } catch (e) {}
+    delete guestConns[pid];
+  }
+  if (hostConn) { try { hostConn.close(); } catch (e) {} hostConn = null; }
+  if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+}
+
 btnCreate.addEventListener('click', () => {
   const name = nameInput.value.trim(); if (!name) { menuError.textContent = 'Vui lòng nhập tên của bạn!'; return; }
   try { localStorage.setItem('br3d_name', name); } catch (e) {}
-  setMenuLoading(true, 'Đang khởi tạo phòng 20 người...');
-  const code = generateRoomCode(); if (peer) peer.destroy();
-  isHost = true; peer = new Peer(ROOM_PREFIX + code, PEER_CONFIG);
 
-  peer.on('open', (id) => {
-    myId = id; currentRoomCode = code; setMenuLoading(false, '');
-    if (!hostRoom || hostRoom.code !== code) {
-      hostRoom = { code, hostId: id, phase: 'lobby', timer: 0, matchDuration: 180, finalMinuteAlerted: false, items: [], activeBlasters: [], activeShadeSouls: [], players: { [id]: createPlayerObj(id, name, myCosmetics, false) } };
-      startHostGameLoop();
-    }
-    hostEmitLobby();
-  });
+  let createRetries = 0;
 
-  peer.on('disconnected', () => { if (peer && !peer.destroyed) setTimeout(() => { if (peer && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 1500); });
-  peer.on('connection', (conn) => {
-    conn.on('data', (msg) => {
-      if (!msg || !msg.type) return;
-      if (msg.type === 'join') {
-        if (hostRoom.phase !== 'lobby' && hostRoom.phase !== 'ended') { conn.send({ type: 'error', message: 'Phòng đang trong trận!' }); setTimeout(() => conn.close(), 300); return; }
-        if (Object.keys(hostRoom.players).length >= MAX_PLAYERS) { conn.send({ type: 'error', message: 'Phòng đã đầy!' }); setTimeout(() => conn.close(), 300); return; }
-        guestConns[conn.peer] = conn; hostRoom.players[conn.peer] = createPlayerObj(conn.peer, msg.name, { skin: msg.skin, hat: msg.hat }, false); hostEmitLobby();
-      } else if (msg.type === 'cosmetics') {
-        const pl = hostRoom.players[conn.peer];
-        if (pl) { pl.skin = msg.skin; pl.hat = msg.hat; pl.wantsSans = !!msg.wantsSans; pl.wantsKnight = !!msg.wantsKnight; if (hostRoom.phase === 'lobby') hostEmitLobby(); }
+  function openHostPeer() {
+    resetPreviousNetworkSession();
+    setMenuLoading(true, createRetries > 0 ? `Đang thử tạo phòng lại (${createRetries + 1}/3)...` : 'Đang khởi tạo phòng 20 người...');
+    const code = generateRoomCode();
+    isHost = true;
+    peer = new Peer(ROOM_PREFIX + code, createPeerConfig(false));
+
+    let opened = false;
+    const openTimeout = setTimeout(() => {
+      if (opened) return;
+      if (createRetries < 2) {
+        createRetries++;
+        openHostPeer();
+      } else {
+        resetPreviousNetworkSession();
+        setMenuLoading(false, 'Máy chủ tạo phòng phản hồi chậm, bấm Tạo Phòng lại nhé!');
       }
-      else if (msg.type === 'pos') hostAcceptGuestPos(conn.peer, msg);
-      else if (msg.type === 'rescue') hostHandleRescue(conn.peer, msg);
-      else if (msg.type === 'useItem') hostHandleUseFlashlight(conn.peer, msg);
-      else if (msg.type === 'blaster') hostHandleBlaster(conn.peer, msg);
-      else if (msg.type === 'shadeSoul') hostHandleShadeSoul(conn.peer, msg);
-      else if (msg.type === 'seekerBoost') hostHandleSeekerBoost(conn.peer, msg);
+    }, 9000);
+
+    peer.on('open', (id) => {
+      opened = true;
+      clearTimeout(openTimeout);
+      clearHostReconnectTimer();
+      myId = id; currentRoomCode = code; setMenuLoading(false, '');
+      setLobbyNetBadge('online', 'Phòng đang hoạt động ổn định');
+      if (!hostRoom || hostRoom.code !== code) {
+        hostRoom = { code, hostId: id, phase: 'lobby', timer: 0, matchDuration: 180, finalMinuteAlerted: false, items: [], activeBlasters: [], activeShadeSouls: [], players: { [id]: createPlayerObj(id, name, myCosmetics, false) } };
+        startHostGameLoop();
+      }
+      hostEmitLobby();
     });
-    conn.on('close', () => {
-      const left = hostRoom.players[conn.peer], hadItem = left?.hasItem;
-      delete guestConns[conn.peer]; delete hostRoom.players[conn.peer];
-      if (hadItem) hostMaintainFlashlights();
-      if (left) hostBroadcast({ type: 'toast', message: `${left.name} đã rời phòng.`, style: 'info' });
-      if (hostRoom.phase === 'lobby' || hostRoom.phase === 'ended') hostEmitLobby(); else hostCheckMatchEnd();
+
+    peer.on('disconnected', () => {
+      if (!peer || peer.destroyed) return;
+      scheduleHostPeerReconnect(1200);
     });
-  });
-  peer.on('error', (err) => setMenuLoading(false, err.type === 'unavailable-id' ? 'Mã phòng trùng, thử lại!' : 'Lỗi kết nối (' + err.type + ').'));
+
+    peer.on('connection', (conn) => {
+      conn.on('data', (msg) => {
+        if (!msg || !msg.type) return;
+        if (msg.type === 'join') {
+          if (typeof GAME_VERSION !== 'undefined' && msg.version && msg.version !== GAME_VERSION) {
+            conn.send({ type: 'error', message: `Khác phiên bản game (Chủ phòng v${GAME_VERSION}, bạn v${msg.version})! Hãy tải lại trang (Ctrl+F5).` });
+            setTimeout(() => conn.close(), 350);
+            return;
+          }
+          if (hostRoom.phase !== 'lobby' && hostRoom.phase !== 'ended') { conn.send({ type: 'error', message: 'Phòng đang trong trận!' }); setTimeout(() => conn.close(), 300); return; }
+          if (Object.keys(hostRoom.players).length >= MAX_PLAYERS) { conn.send({ type: 'error', message: 'Phòng đã đầy!' }); setTimeout(() => conn.close(), 300); return; }
+          guestConns[conn.peer] = conn; hostRoom.players[conn.peer] = createPlayerObj(conn.peer, msg.name, { skin: msg.skin, hat: msg.hat }, false); hostEmitLobby();
+        } else if (msg.type === 'cosmetics') {
+          const pl = hostRoom.players[conn.peer];
+          if (pl) { pl.skin = msg.skin; pl.hat = msg.hat; pl.wantsSans = !!msg.wantsSans; pl.wantsKnight = !!msg.wantsKnight; if (hostRoom.phase === 'lobby') hostEmitLobby(); }
+        }
+        else if (msg.type === 'pos') hostAcceptGuestPos(conn.peer, msg);
+        else if (msg.type === 'rescue') hostHandleRescue(conn.peer, msg);
+        else if (msg.type === 'useItem') hostHandleUseFlashlight(conn.peer, msg);
+        else if (msg.type === 'blaster') hostHandleBlaster(conn.peer, msg);
+        else if (msg.type === 'shadeSoul') hostHandleShadeSoul(conn.peer, msg);
+        else if (msg.type === 'seekerBoost') hostHandleSeekerBoost(conn.peer, msg);
+      });
+      conn.on('close', () => {
+        const left = hostRoom.players[conn.peer], hadItem = left?.hasItem;
+        delete guestConns[conn.peer]; delete hostRoom.players[conn.peer];
+        if (hadItem) hostMaintainFlashlights();
+        if (left) hostBroadcast({ type: 'toast', message: `${left.name} đã rời phòng.`, style: 'info' });
+        if (hostRoom.phase === 'lobby' || hostRoom.phase === 'ended') hostEmitLobby(); else hostCheckMatchEnd();
+      });
+    });
+
+    peer.on('error', (err) => {
+      clearTimeout(openTimeout);
+      if (!opened && (err.type === 'unavailable-id' || err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') && createRetries < 2) {
+        createRetries++;
+        setTimeout(openHostPeer, 600);
+        return;
+      }
+      if (opened) {
+        // Nếu phòng đã mở sẵn và chỉ bị gián đoạn tạm thời -> tự nối lại ngầm, không đá người chơi
+        setLobbyNetBadge('reconnecting', 'Đang tự động nối lại máy chủ phòng...');
+        scheduleHostPeerReconnect(1500);
+        return;
+      }
+      setMenuLoading(false, describePeerError(err, code));
+    });
+  }
+
+  openHostPeer();
 });
 
 btnJoin.addEventListener('click', () => {
@@ -1754,20 +1862,110 @@ btnJoin.addEventListener('click', () => {
   if (!name) { menuError.textContent = 'Vui lòng nhập tên của bạn!'; return; }
   if (code.length !== 4) { menuError.textContent = 'Mã phòng phải gồm 4 ký tự!'; return; }
   try { localStorage.setItem('br3d_name', name); } catch (e) {}
-  setMenuLoading(true, 'Đang kết nối tới phòng ' + code + '...');
-  if (peer) peer.destroy();
-  isHost = false; peer = new Peer(PEER_CONFIG); let connected = false;
-  const relayNotice = setTimeout(() => { if (!connected) menuError.textContent = 'Đang chuyển tiếp TURN (4G/NAT)... đợi chút!'; }, 4500);
-  const timeout = setTimeout(() => { if (!connected) { clearTimeout(relayNotice); setMenuLoading(false, 'Không kết nối được tới ' + code + '!'); if (peer) peer.destroy(); } }, 15000);
 
-  peer.on('open', (id) => {
-    myId = id; hostConn = peer.connect(ROOM_PREFIX + code, { reliable: true, serialization: 'json' });
-    hostConn.on('open', () => { connected = true; clearTimeout(relayNotice); clearTimeout(timeout); setMenuLoading(false, ''); hostConn.send({ type: 'join', name, skin: myCosmetics.skin, hat: myCosmetics.hat }); });
-    hostConn.on('data', (msg) => handleClientPacket(msg));
-    hostConn.on('error', () => { if (!connected) { clearTimeout(relayNotice); clearTimeout(timeout); setMenuLoading(false, 'Kết nối gián đoạn, thử bấm Vào Phòng lại!'); } });
-    hostConn.on('close', () => { if (connected) { stopGameBgm(); showScreen(menuScreen); menuError.textContent = 'Chủ phòng đã đóng phòng hoặc mất kết nối.'; } });
-  });
-  peer.on('error', (err) => { clearTimeout(relayNotice); clearTimeout(timeout); setMenuLoading(false, err.type === 'peer-unavailable' ? 'Không tìm thấy mã phòng ' + code + '!' : 'Lỗi kết nối (' + err.type + ').'); });
+  resetPreviousNetworkSession();
+  isHost = false;
+
+  let aborted = false;
+  let connected = false;
+  let attemptTimer = null;
+  let attempt = 0;
+  const maxAttempts = 3; // Lần 1 & 2: nối trực tiếp (LAN/P2P), Lần 3: ép chuyển tiếp TURN (vượt lỗi router Wi-Fi chặn nội bộ)
+
+  joinAbortFn = () => {
+    aborted = true;
+    if (attemptTimer) { clearTimeout(attemptTimer); attemptTimer = null; }
+  };
+
+  function runJoinAttempt() {
+    if (aborted || connected) return;
+    attempt++;
+    const useRelayOnly = (attempt === maxAttempts);
+
+    if (attemptTimer) { clearTimeout(attemptTimer); attemptTimer = null; }
+    if (hostConn) { try { hostConn.close(); } catch (e) {} hostConn = null; }
+    if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+
+    if (attempt === 1) setMenuLoading(true, `Đang kết nối tới phòng ${code}...`);
+    else if (attempt === 2) setMenuLoading(true, `Đang bắt tay lại với phòng ${code} (Lần 2/3)...`);
+    else setMenuLoading(true, `Wi-Fi đang chặn nối thẳng, chuyển sang tuyến dự phòng TURN (Lần 3/3)...`);
+
+    const localPeer = new Peer(createPeerConfig(useRelayOnly));
+    peer = localPeer;
+    let attemptDone = false;
+
+    const retryOrFail = (reasonMsg, fatal = false) => {
+      if (attemptDone || aborted || connected || peer !== localPeer) return;
+      attemptDone = true;
+      if (attemptTimer) { clearTimeout(attemptTimer); attemptTimer = null; }
+
+      if (!fatal && attempt < maxAttempts) {
+        setTimeout(runJoinAttempt, 450);
+      } else {
+        try { localPeer.destroy(); } catch (e) {}
+        if (peer === localPeer) peer = null;
+        joinAbortFn = null;
+        setMenuLoading(false, reasonMsg || `Không kết nối được tới phòng ${code}! Hãy thử bấm Vào Phòng lại.`);
+      }
+    };
+
+    attemptTimer = setTimeout(() => {
+      retryOrFail(`Hết thời gian kết nối tới phòng ${code}! (Kiểm tra Chủ phòng còn mở game & cùng phiên bản v${GAME_VERSION})`, false);
+    }, useRelayOnly ? 9000 : 5500);
+
+    localPeer.on('open', (id) => {
+      if (aborted || attemptDone || peer !== localPeer) return;
+      myId = id;
+      const conn = localPeer.connect(ROOM_PREFIX + code, { reliable: true, serialization: 'json' });
+      hostConn = conn;
+
+      conn.on('open', () => {
+        if (aborted || peer !== localPeer) return;
+        connected = true;
+        attemptDone = true;
+        if (attemptTimer) { clearTimeout(attemptTimer); attemptTimer = null; }
+        joinAbortFn = null;
+        setMenuLoading(false, '');
+        setLobbyNetBadge('online', 'Đã kết nối tới chủ phòng');
+        conn.send({
+          type: 'join',
+          name,
+          skin: myCosmetics.skin,
+          hat: myCosmetics.hat,
+          version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 15
+        });
+      });
+
+      conn.on('data', (msg) => handleClientPacket(msg));
+
+      conn.on('error', () => {
+        if (!connected) retryOrFail('Kết nối gián đoạn, đang thử lại...', false);
+      });
+
+      conn.on('close', () => {
+        if (connected && peer === localPeer) {
+          stopGameBgm();
+          showScreen(menuScreen);
+          menuError.textContent = 'Chủ phòng đã đóng phòng hoặc mất kết nối.';
+        } else if (!connected) {
+          retryOrFail('Kết nối bị ngắt trước khi vào phòng.', false);
+        }
+      });
+    });
+
+    localPeer.on('error', (err) => {
+      if (connected) return;
+      // Nếu mã phòng thật sự không tồn tại ở lần đầu -> thử thêm 1 lần nữa đề phòng Host vừa reconnect, lần 2 vẫn không thấy thì báo ngay
+      const isNotFound = (err.type === 'peer-unavailable');
+      if (isNotFound && attempt >= 2) {
+        retryOrFail(describePeerError(err, code), true);
+      } else {
+        retryOrFail(describePeerError(err, code), false);
+      }
+    });
+  }
+
+  runJoinAttempt();
 });
 
 document.getElementById('btn-copy-code').addEventListener('click', () => {
