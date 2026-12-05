@@ -1,6 +1,17 @@
 const xraySilhouetteMat = new THREE.MeshBasicMaterial({
   color: 0xff263b, transparent: true, opacity: 0.56, depthTest: false, depthWrite: false
 });
+const exposedSilhouetteMat = new THREE.MeshBasicMaterial({
+  color: 0xffb703, transparent: true, opacity: 0.66, depthTest: false, depthWrite: false
+});
+
+function setXrayGroupMaterial(xrayGroup, mat) {
+  if (!xrayGroup || xrayGroup.userData.curMat === mat) return;
+  xrayGroup.userData.curMat = mat;
+  xrayGroup.traverse(child => {
+    if (child.isMesh) child.material = mat;
+  });
+}
 
 function createTalismanTexture() {
   const c = document.createElement('canvas'); c.width = 128; c.height = 160;
@@ -2307,5 +2318,115 @@ function createShadeSoulBurstMesh() {
   grp.add(light);
 
   grp.userData = { darkRingMat, violetRingMat, soulWave, light };
+  return grp;
+}
+
+
+// =========================================================================
+// MÔ HÌNH 3D LUCKY BLOCK (CHUẨN PIXEL-ART VÀNG CAM DẤU ? GIỐNG ẢNH MẪU)
+// =========================================================================
+function createLuckyBlockTexture() {
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 16;
+  const g = c.getContext('2d');
+
+  // Nền pixel vàng óng (dither sáng giữa, ấm dần ra rìa giống mẫu Minecraft Lucky Block)
+  const bgColors = ['#facc15', '#f5c71a', '#fde047', '#eab308'];
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const dist = Math.hypot(x - 7.5, y - 7.5);
+      let col = dist < 4.5 ? '#fde047' : (dist < 7.2 ? '#facc15' : '#eab308');
+      if ((x * 7 + y * 13) % 5 === 0) col = bgColors[(x + y) % bgColors.length];
+      g.fillStyle = col;
+      g.fillRect(x, y, 1, 1);
+    }
+  }
+
+  // Viền khung cam đậm xung quanh khối
+  for (let i = 0; i < 16; i++) {
+    g.fillStyle = (i % 3 === 0) ? '#c2410c' : '#d97706';
+    g.fillRect(i, 0, 1, 1);
+    g.fillRect(i, 15, 1, 1);
+    g.fillRect(0, i, 1, 1);
+    g.fillRect(15, i, 1, 1);
+  }
+  // Viền trong mảnh tạo độ nổi 3D
+  g.fillStyle = '#f59e0b';
+  g.fillRect(1, 1, 14, 1);
+  g.fillRect(1, 14, 14, 1);
+  g.fillRect(1, 1, 1, 14);
+  g.fillRect(14, 1, 1, 14);
+
+  // 4 chấm ốc góc màu trắng bạc giống ảnh mẫu
+  g.fillStyle = '#e5e7eb';
+  g.fillRect(1, 1, 1, 1);
+  g.fillRect(14, 1, 1, 1);
+  g.fillRect(1, 14, 1, 1);
+  g.fillRect(14, 14, 1, 1);
+
+  // Bóng đổ cam-nâu phía dưới-phải dấu hỏi chấm
+  const qPixels = [
+    [5, 3], [6, 3], [7, 3], [8, 3], [9, 3], [10, 3],
+    [4, 4], [5, 4], [6, 4], [9, 4], [10, 4], [11, 4],
+    [4, 5], [5, 5], [10, 5], [11, 5],
+    [4, 6], [5, 6], [9, 6], [10, 6], [11, 6],
+    [8, 7], [9, 7], [10, 7],
+    [7, 8], [8, 8], [9, 8],
+    [7, 9], [8, 9],
+    [7, 11], [8, 11],
+    [7, 12], [8, 12]
+  ];
+
+  g.fillStyle = '#b45309';
+  qPixels.forEach(([qx, qy]) => {
+    if (qx + 1 < 15 && qy + 1 < 15) g.fillRect(qx + 1, qy + 1, 1, 1);
+  });
+
+  // Dấu ? màu trắng sáng nổi bật
+  g.fillStyle = '#f8fafc';
+  qPixels.forEach(([qx, qy]) => {
+    g.fillRect(qx, qy, 1, 1);
+  });
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  return tex;
+}
+
+const luckyBlockTex = createLuckyBlockTexture();
+
+function createLuckyBlockMesh() {
+  const grp = new THREE.Group();
+
+  const cubeMat = new THREE.MeshStandardMaterial({
+    map: luckyBlockTex,
+    roughness: 0.35,
+    metalness: 0.12,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.32
+  });
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.92, 0.92), cubeMat);
+  cube.position.y = 1.05;
+  grp.add(cube);
+
+  // Vòng sáng vàng lấp lánh trên mặt thảm bên dưới khối
+  const glowRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.55, 0.84, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0xfacc15, transparent: true, opacity: 0.78,
+      side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending
+    })
+  );
+  glowRing.rotation.x = -Math.PI / 2;
+  glowRing.position.y = 0.05;
+  grp.add(glowRing);
+
+  // Nguồn sáng vàng ấm tỏa nhẹ ngay quanh Lucky Block
+  const light = new THREE.PointLight(0xffca28, 1.8, 12);
+  light.position.y = 1.25;
+  grp.add(light);
+
+  grp.userData = { cube, glowRing, light };
   return grp;
 }

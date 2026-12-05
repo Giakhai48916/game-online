@@ -239,6 +239,29 @@ function playSpeedBoostSound() {
   } catch (e) {}
 }
 
+function playLuckyBlockSound(mode) {
+  try {
+    const ctx = getSharedAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = (mode === 'exposed')
+      ? [392.0, 349.23, 293.66, 233.08]   // Âm cảnh báo bị lộ vị trí
+      : [523.25, 659.25, 783.99, 1046.5]; // Âm nhận hiệu ứng may mắn
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = mode === 'exposed' ? 'sawtooth' : 'triangle';
+      const st = now + idx * 0.065;
+      osc.frequency.setValueAtTime(freq, st);
+      gain.gain.setValueAtTime(0.005, st);
+      gain.gain.linearRampToValueAtTime(0.11, st + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, st + 0.22);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(st); osc.stop(st + 0.24);
+    });
+  } catch (e) {}
+}
+
 function unlockGameAudio() {
   const ctx = getSharedAudioCtx();
   if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -868,6 +891,7 @@ function rebuildBackroomsWorld3D(grid) {
 }
 
 const groundItemMeshes = {}, activeFlashBeams = [], activeBlasters3D = [], activeShadeSouls3D = [], activeVoidBursts3D = [], playerMeshes = {};
+let luckyBlockMesh = null;
 
 function createGroundItemMesh() {
   const grp = new THREE.Group();
@@ -969,7 +993,7 @@ function syncPlayerMesh3D(p) {
   const needRebuild = !existing || existing.skin !== p.skin || existing.hat !== p.hat || existing.role !== p.role || existing.secretChar !== secChar;
   if (needRebuild) {
     if (existing) { disposeNameTag(existing.nameTag); scene.remove(existing.mesh); }
-    const charMesh = buildCharacterMesh(getSkinInfo(p.skin).hex, p.hat, p.role === 'seeker', p.role === 'hider', secChar);
+    const charMesh = buildCharacterMesh(getSkinInfo(p.skin).hex, p.hat, p.role === 'seeker', true, secChar);
     scene.add(charMesh);
     playerMeshes[p.id] = { mesh: charMesh, skin: p.skin, hat: p.hat, role: p.role, secretChar: secChar, tagKey: '', nameTag: null };
   }
@@ -1004,7 +1028,7 @@ let hostRoom = null, hostLoopHandle = null, botCounter = 0, itemUidCounter = 0;
 
 let configuredDuration = 180, gamePhase = 'lobby', gameTimer = 0;
 let isFinalMinute = false, xrayActive = false, xrayCountdown = 0;
-let renderPlayers = [], renderItems = []; const smoothPlayers = {};
+let renderPlayers = [], renderItems = [], renderLuckyBlock = null; const smoothPlayers = {};
 let localPlayer = { x: 0, y: 0, tpSeq: -1, initialized: false, moving: false };
 let lastPosSendMs = 0, swipeTipTimer = null;
 
@@ -1038,11 +1062,13 @@ const blindCountdown = document.getElementById('blind-countdown');
 const hudBlasterBadge = document.getElementById('hud-blaster-badge');
 const hudShadeBadge = document.getElementById('hud-shade-badge');
 const hudBoostBadge = document.getElementById('hud-boost-badge');
+const hudLuckyBadge = document.getElementById('hud-lucky-badge');
 const stunOverlay = document.getElementById('stun-overlay');
 const stunCountdown = document.getElementById('stun-countdown');
 const caughtVignette = document.getElementById('caught-vignette');
 const xrayVignette = document.getElementById('xray-vignette');
 const boostVignette = document.getElementById('boost-vignette');
+const luckyVignette = document.getElementById('lucky-vignette');
 const pcLockHint = document.getElementById('pc-lock-hint');
 const mobileSwipeTip = document.getElementById('mobile-swipe-tip');
 const toastContainer = document.getElementById('toast-container');
@@ -1105,7 +1131,7 @@ function createPlayerObj(id, name, cosmetics, isBot = false) {
     sansActive: false, knightActive: false, secretChar: null, isBot,
     x: (CENTER_TILE + 0.5) * TILE_SIZE, y: (CENTER_TILE + 0.5) * TILE_SIZE,
     yaw: 0, tpSeq: 0, role: 'hider', status: 'alive', hearts: HIDER_MAX_HEARTS, elimReason: '',
-    lockTimer: 0, graceTimer: 0, blindTimer: 0, stunTimer: 0, stunSource: 'sans', blasterCooldown: 0, shadeCooldown: 0, boostTimer: 0, boostCooldown: 0, hasItem: false,
+    lockTimer: 0, graceTimer: 0, blindTimer: 0, stunTimer: 0, stunSource: 'sans', blasterCooldown: 0, shadeCooldown: 0, boostTimer: 0, boostCooldown: 0, luckySpeedTimer: 0, luckyVisionTimer: 0, luckyExposedTimer: 0, luckyInvisTimer: 0, hasItem: false,
     input: { dx: 0, dy: 0 }, moving: false, botDir: { dx: 0, dy: 0 }, botThink: 0
   };
 }
@@ -1194,6 +1220,53 @@ function hostMaintainFlashlights() {
     }
     itemUidCounter++;
     hostRoom.items.push({ id: 'fl-' + itemUidCounter, x: Math.round(bestTile.x), y: Math.round(bestTile.y) });
+  }
+}
+
+function hostSpawnLuckyBlock() {
+  if (!hostRoom || hostRoom.luckyBlock || validFloorTiles.length === 0) return;
+  let bestTile = null;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const cand = validFloorTiles[Math.floor(Math.random() * validFloorTiles.length)];
+    const cx = (cand.c + 0.5) * TILE_SIZE, cy = (cand.r + 0.5) * TILE_SIZE;
+    const closePl = Object.values(hostRoom.players).some(p => Math.hypot(p.x - cx, p.y - cy) < TILE_SIZE * 4);
+    const closeItem = hostRoom.items.some(it => Math.hypot(it.x - cx, it.y - cy) < TILE_SIZE * 2.5);
+    if (!closePl && !closeItem) { bestTile = { x: cx, y: cy }; break; }
+  }
+  if (!bestTile) {
+    const fb = validFloorTiles[Math.floor(Math.random() * validFloorTiles.length)];
+    bestTile = { x: (fb.c + 0.5) * TILE_SIZE, y: (fb.r + 0.5) * TILE_SIZE };
+  }
+  itemUidCounter++;
+  // Bí mật: KHÔNG gửi bất kỳ thông báo toast nào cho phòng khi Lucky Block xuất hiện
+  hostRoom.luckyBlock = { id: 'lb-' + itemUidCounter, x: Math.round(bestTile.x), y: Math.round(bestTile.y) };
+}
+
+function hostTriggerLuckyBlockPickup(p) {
+  if (!hostRoom || !hostRoom.luckyBlock || !p) return;
+  hostRoom.luckyBlock = null;
+  hostRoom.luckySpawnTimer = LUCKY_RESPAWN_SEC;
+
+  // 4 chế độ ngẫu nhiên công bằng
+  const roll = Math.floor(Math.random() * 4);
+  if (roll === 0) {
+    p.luckySpeedTimer = LUCKY_SPEED_DURATION;
+    hostSendTo(p.id, { type: 'luckySound', mode: 'speed' });
+    hostSendTo(p.id, { type: 'toast', message: `🎲 LUCKY BLOCK: ⚡ Tăng tốc chạy trong ${LUCKY_SPEED_DURATION} giây!`, style: 'success' });
+  } else if (roll === 1) {
+    p.luckyVisionTimer = LUCKY_VISION_DURATION;
+    hostSendTo(p.id, { type: 'luckySound', mode: 'vision' });
+    const desc = p.role === 'seeker' ? 'tất cả Người Chạy' : 'Người Bắt';
+    hostSendTo(p.id, { type: 'toast', message: `🎲 LUCKY BLOCK: 👁️ Nhìn thấy ${desc} xuyên tường trong ${LUCKY_VISION_DURATION} giây!`, style: 'success' });
+  } else if (roll === 2) {
+    p.luckyExposedTimer = LUCKY_EXPOSED_DURATION;
+    hostSendTo(p.id, { type: 'luckySound', mode: 'exposed' });
+    hostSendTo(p.id, { type: 'toast', message: `🎲 LUCKY BLOCK: 📍 Xui rồi! Vị trí của bạn bị lộ cho MỌI NGƯỜI trong ${LUCKY_EXPOSED_DURATION} giây!`, style: 'danger' });
+  } else {
+    p.luckyInvisTimer = LUCKY_INVIS_DURATION;
+    hostSendTo(p.id, { type: 'luckySound', mode: 'invis' });
+    const desc = p.role === 'seeker' ? 'Tàng hình & giấu ánh sáng' : 'Tàng hình hoàn toàn';
+    hostSendTo(p.id, { type: 'toast', message: `🎲 LUCKY BLOCK: 👻 ${desc} trong ${LUCKY_INVIS_DURATION} giây!`, style: 'success' });
   }
 }
 
@@ -1359,6 +1432,14 @@ function getSeekerMoveSpeed(seekerObj, inFinalMin) {
   return SEEKER_SPEED;
 }
 
+function getPlayerMoveSpeed(pObj, inFinalMin) {
+  if (!pObj) return HIDER_SPEED;
+  let baseSpd = pObj.role === 'seeker' ? getSeekerMoveSpeed(pObj, inFinalMin) : HIDER_SPEED;
+  const hasLuckySpd = ((pObj.luckySpeedTimer || pObj.luckySpeed || 0) > 0);
+  if (hasLuckySpd) baseSpd = Math.min(345, Math.round(baseSpd * LUCKY_SPEED_MULT));
+  return baseSpd;
+}
+
 function hostHandleSeekerBoost(playerId, msg) {
   if (!hostRoom || hostRoom.phase !== 'playing') return;
   if (hostRoom.timer <= FINAL_MINUTE_SEC) return; // Vào 1 phút cuối đã xóa kỹ năng tăng tốc
@@ -1389,9 +1470,10 @@ function updateBotAI(bot, players, seeker, dt, xrayOn) {
     let target = null, bestD = Infinity;
     const visionRange = xrayOn ? 9999 : 400;
     players.forEach(p => {
-      if (p.role === 'hider' && p.status === 'alive' && p.graceTimer <= 0) {
+      if (p.role === 'hider' && p.status === 'alive' && p.graceTimer <= 0 && (p.luckyInvisTimer || 0) <= 0) {
         const d = Math.hypot(p.x - bot.x, p.y - bot.y);
-        if (d < bestD && d < visionRange && (xrayOn || hasLineOfSight(bot.x, bot.y, p.x, p.y))) { bestD = d; target = p; }
+        const canSee = xrayOn || (p.luckyExposedTimer || 0) > 0 || (d < visionRange && hasLineOfSight(bot.x, bot.y, p.x, p.y));
+        if (d < bestD && canSee) { bestD = d; target = p; }
       }
     });
     if (target) {
@@ -1413,7 +1495,7 @@ function updateBotAI(bot, players, seeker, dt, xrayOn) {
         bot.yaw = Math.atan2(-(seeker.x - bot.x), -(seeker.y - bot.y)); hostHandleUseFlashlight(bot.id, null); return;
       }
     }
-    if (seeker && Math.hypot(seeker.x - bot.x, seeker.y - bot.y) < 260) {
+    if (seeker && (seeker.luckyInvisTimer || 0) <= 0 && Math.hypot(seeker.x - bot.x, seeker.y - bot.y) < 260) {
       const dx = bot.x - seeker.x, dy = bot.y - seeker.y, d = Math.hypot(dx, dy) || 1;
       bot.input = { dx: dx / d, dy: dy / d }; bot.yaw = Math.atan2(-bot.input.dx, -bot.input.dy); return;
     }
@@ -1445,7 +1527,7 @@ function startHostGameLoop() {
 
     hostRoom.timer -= DT;
     if (hostRoom.phase === 'prep' && hostRoom.timer <= 0) {
-      hostRoom.phase = 'playing'; hostRoom.timer = hostRoom.matchDuration; hostRoom.finalMinuteAlerted = false;
+      hostRoom.phase = 'playing'; hostRoom.timer = hostRoom.matchDuration; hostRoom.finalMinuteAlerted = false; hostRoom.luckyBlock = null; hostRoom.luckySpawnTimer = LUCKY_FIRST_SPAWN_SEC;
       hostBroadcast({ type: 'toast', message: '🚨 LỒNG ĐÃ MỞ! Hãy chú ý ánh sáng đỏ của Người Bắt!', style: 'danger' });
     } else if (hostRoom.phase === 'playing') {
       if (hostRoom.timer <= FINAL_MINUTE_SEC && !hostRoom.finalMinuteAlerted) {
@@ -1454,6 +1536,11 @@ function startHostGameLoop() {
         hostBroadcast({ type: 'toast', message: `👁️ 1 PHÚT CUỐI! Người Bắt tăng tốc cố định & Đôi Mắt Thấu Thị nháy ${XRAY_ON_SEC}s/${XRAY_OFF_SEC}s!`, style: 'danger' });
       }
       if (hostRoom.timer <= 0) { hostRoom.timer = 0; hostFinalizeMatch('⏱️ HẾT GIỜ! Những Người Chạy còn sống sót đã chiến thắng!', false); return; }
+      // Cơ chế Lucky Block bí mật: tối đa 1 khối trong map, xuất hiện sau 30s và hồi sau 50s kể từ lúc nhặt
+      if (!hostRoom.luckyBlock) {
+        hostRoom.luckySpawnTimer = Math.max(0, (hostRoom.luckySpawnTimer ?? LUCKY_FIRST_SPAWN_SEC) - DT);
+        if (hostRoom.luckySpawnTimer <= 0) hostSpawnLuckyBlock();
+      }
     }
 
     const inFinalMin = (hostRoom.phase === 'playing' && hostRoom.timer <= FINAL_MINUTE_SEC);
@@ -1474,13 +1561,17 @@ function startHostGameLoop() {
       if (inFinalMin) { p.boostTimer = 0; }
       else if (p.boostTimer > 0) { p.boostTimer = Math.max(0, p.boostTimer - DT); }
       if (p.boostCooldown > 0) p.boostCooldown = Math.max(0, p.boostCooldown - DT);
+      if (p.luckySpeedTimer > 0) p.luckySpeedTimer = Math.max(0, p.luckySpeedTimer - DT);
+      if (p.luckyVisionTimer > 0) p.luckyVisionTimer = Math.max(0, p.luckyVisionTimer - DT);
+      if (p.luckyExposedTimer > 0) p.luckyExposedTimer = Math.max(0, p.luckyExposedTimer - DT);
+      if (p.luckyInvisTimer > 0) p.luckyInvisTimer = Math.max(0, p.luckyInvisTimer - DT);
       if (p.status === 'jailed' && p.lockTimer > 0) {
         const prev = Math.ceil(p.lockTimer); p.lockTimer = Math.max(0, p.lockTimer - DT);
         if (prev > 0 && p.lockTimer === 0) hostBroadcast({ type: 'toast', message: `🔓 ${p.name} đã hết ${JAIL_LOCK_SECONDS}s khóa! Có thể CỨU!`, style: 'success' });
       }
       if (p.isBot && (p.status === 'alive' || p.status === 'seeking')) {
         const px = p.x, py = p.y; updateBotAI(p, players, seeker, DT, pulseOn);
-        const botSpd = p.role === 'seeker' ? getSeekerMoveSpeed(p, inFinalMin) : HIDER_SPEED; moveWithCollision(p, p.input.dx * botSpd, p.input.dy * botSpd, DT, hostRoom.phase);
+        const botSpd = getPlayerMoveSpeed(p, inFinalMin); moveWithCollision(p, p.input.dx * botSpd, p.input.dy * botSpd, DT, hostRoom.phase);
         p.moving = Math.hypot(p.x - px, p.y - py) > 0.5;
       }
       if (p.role === 'hider' && p.status === 'alive' && !p.hasItem && !p.secretChar) {
@@ -1492,12 +1583,18 @@ function startHostGameLoop() {
           }
         }
       }
+      // Nhặt Lucky Block (áp dụng cho cả Người Bắt & Người Chạy còn sống; không để Bot cướp mất)
+      if (hostRoom.phase === 'playing' && hostRoom.luckyBlock && !p.isBot && (p.role === 'seeker' || (p.role === 'hider' && p.status === 'alive'))) {
+        if (Math.hypot(p.x - hostRoom.luckyBlock.x, p.y - hostRoom.luckyBlock.y) < 42) {
+          hostTriggerLuckyBlockPickup(p);
+        }
+      }
     }
 
     if (hostRoom.phase === 'playing' && seeker && seeker.blindTimer <= 0 && seeker.stunTimer <= 0) {
       for (const h of players) {
         if (h.role === 'hider' && h.status === 'alive' && h.graceTimer <= 0 && Math.hypot(seeker.x - h.x, seeker.y - h.y) < PLAYER_RADIUS * 2.25) {
-          h.stunTimer = 0;
+          h.stunTimer = 0; h.luckySpeedTimer = 0; h.luckyVisionTimer = 0; h.luckyExposedTimer = 0; h.luckyInvisTimer = 0;
           if (h.hasItem) { h.hasItem = false; hostMaintainFlashlights(); }
           h.hearts = Math.max(0, (typeof h.hearts === 'number' ? h.hearts : HIDER_MAX_HEARTS) - 1);
           if (inFinalMin) {
@@ -1596,7 +1693,7 @@ function startHostGameLoop() {
 
     hostBroadcast({
       type: 'gameState', phase: hostRoom.phase, timer: Math.ceil(hostRoom.timer),
-      isFinalMinute: inFinalMin, xrayActive: pulseOn, xrayCountdown: pulseCountdown, items: hostRoom.items,
+      isFinalMinute: inFinalMin, xrayActive: pulseOn, xrayCountdown: pulseCountdown, items: hostRoom.items, luckyBlock: hostRoom.luckyBlock,
       players: players.map(p => ({
         id: p.id, name: p.name, skin: p.skin, hat: p.hat, sansActive: !!p.sansActive, knightActive: !!p.knightActive, secretChar: p.secretChar || null,
         x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, yaw: Number(p.yaw.toFixed(2)),
@@ -1608,6 +1705,10 @@ function startHostGameLoop() {
         shadeCd: Math.ceil(p.shadeCooldown),
         boostTimer: Number(p.boostTimer.toFixed(1)),
         boostCd: Math.ceil(p.boostCooldown),
+        luckySpeed: Number((p.luckySpeedTimer || 0).toFixed(1)),
+        luckyVision: Number((p.luckyVisionTimer || 0).toFixed(1)),
+        luckyExposed: Number((p.luckyExposedTimer || 0).toFixed(1)),
+        luckyInvis: Number((p.luckyInvisTimer || 0).toFixed(1)),
         hasItem: p.hasItem, grace: p.graceTimer > 0, moving: p.moving
       }))
     });
@@ -1619,7 +1720,7 @@ function handleClientPacket(data) {
   if (data.type === 'lobbyUpdate') {
     gamePhase = data.phase; currentRoomCode = data.code; configuredDuration = data.matchDuration || 180;
     lobbyCodeEl.textContent = data.code; durationDisplay.textContent = formatClock(configuredDuration);
-    endOverlay.classList.add('hidden'); blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); seekerRedLight.visible = false;
+    endOverlay.classList.add('hidden'); blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); seekerRedLight.visible = false;
     stopGameBgm();
     showScreen(lobbyScreen);
 
@@ -1658,6 +1759,8 @@ function handleClientPacket(data) {
     rebuildBackroomsWorld3D(activeMapGrid);
     for (const id in playerMeshes) { disposeNameTag(playerMeshes[id].nameTag); scene.remove(playerMeshes[id].mesh); delete playerMeshes[id]; }
     for (const id in groundItemMeshes) { scene.remove(groundItemMeshes[id]); delete groundItemMeshes[id]; }
+    if (luckyBlockMesh) { scene.remove(luckyBlockMesh); luckyBlockMesh = null; }
+    renderLuckyBlock = null;
     for (let i = activeBlasters3D.length - 1; i >= 0; i--) { scene.remove(activeBlasters3D[i].mesh); disposeObject3D(activeBlasters3D[i].mesh); }
     activeBlasters3D.length = 0;
     for (let i = activeShadeSouls3D.length - 1; i >= 0; i--) { scene.remove(activeShadeSouls3D[i].mesh); disposeObject3D(activeShadeSouls3D[i].mesh); }
@@ -1671,7 +1774,7 @@ function handleClientPacket(data) {
   } else if (data.type === 'gameState') {
     gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = !!data.isFinalMinute;
     xrayActive = !!data.xrayActive; xrayCountdown = data.xrayCountdown || 0;
-    renderPlayers = data.players; renderItems = data.items || [];
+    renderPlayers = data.players; renderItems = data.items || []; renderLuckyBlock = data.luckyBlock || null;
     const me = renderPlayers.find(p => p.id === myId);
     if (me && (!localPlayer.initialized || me.tpSeq !== localPlayer.tpSeq)) {
       localPlayer.x = me.x; localPlayer.y = me.y; localPlayer.tpSeq = me.tpSeq; localPlayer.initialized = true;
@@ -1683,9 +1786,10 @@ function handleClientPacket(data) {
   else if (data.type === 'shadeSoulEffect') spawnShadeSoul3D(data.x, data.y, data.yaw, data.range, data.speed);
   else if (data.type === 'stunnedSound') playStunHitSound();
   else if (data.type === 'boostSound') playSpeedBoostSound();
+  else if (data.type === 'luckySound') playLuckyBlockSound(data.mode);
   else if (data.type === 'toast') showToast(data.message, data.style || 'info');
   else if (data.type === 'gameEnded') {
-    gamePhase = 'ended'; isFinalMinute = false; xrayActive = false; blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); seekerRedLight.visible = false; stopGameBgm();
+    gamePhase = 'ended'; isFinalMinute = false; xrayActive = false; blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); seekerRedLight.visible = false; stopGameBgm();
     settingsOverlay.classList.add('hidden'); if (document.pointerLockElement) document.exitPointerLock();
     const myRes = data.results.find(r => r.id === myId);
     if (myRes) { endPersonalTitle.textContent = myRes.outcome === 'win' ? '🏆 BẠN ĐÃ CHIẾN THẮNG!' : '💀 BẠN ĐÃ THUA CUỘC!'; endPersonalTitle.style.color = myRes.outcome === 'win' ? '#4ade80' : '#ff6b6b'; }
@@ -1794,7 +1898,7 @@ btnCreate.addEventListener('click', () => {
       myId = id; currentRoomCode = code; setMenuLoading(false, '');
       setLobbyNetBadge('online', 'Phòng đang hoạt động ổn định');
       if (!hostRoom || hostRoom.code !== code) {
-        hostRoom = { code, hostId: id, phase: 'lobby', timer: 0, matchDuration: 180, finalMinuteAlerted: false, items: [], activeBlasters: [], activeShadeSouls: [], players: { [id]: createPlayerObj(id, name, myCosmetics, false) } };
+        hostRoom = { code, hostId: id, phase: 'lobby', timer: 0, matchDuration: 180, finalMinuteAlerted: false, items: [], luckyBlock: null, luckySpawnTimer: LUCKY_FIRST_SPAWN_SEC, activeBlasters: [], activeShadeSouls: [], players: { [id]: createPlayerObj(id, name, myCosmetics, false) } };
         startHostGameLoop();
       }
       hostEmitLobby();
@@ -1932,7 +2036,7 @@ btnJoin.addEventListener('click', () => {
           name,
           skin: myCosmetics.skin,
           hat: myCosmetics.hat,
-          version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 15
+          version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 16
         });
       });
 
@@ -1995,12 +2099,12 @@ btnStartGame.addEventListener('click', () => {
   const seekerIdx = Math.floor(Math.random() * list.length), spawns = validHiderSpawns.slice().sort(() => Math.random() - 0.5);
   let sIdx = 0;
   list.forEach((p, idx) => {
-    p.input = { dx: 0, dy: 0 }; p.hearts = HIDER_MAX_HEARTS; p.elimReason = ''; p.lockTimer = 0; p.graceTimer = 0; p.blindTimer = 0; p.stunTimer = 0; p.stunSource = 'sans'; p.blasterCooldown = 0; p.shadeCooldown = 0; p.boostTimer = 0; p.boostCooldown = 0; p.hasItem = false; p.yaw = 0; p.tpSeq++;
+    p.input = { dx: 0, dy: 0 }; p.hearts = HIDER_MAX_HEARTS; p.elimReason = ''; p.lockTimer = 0; p.graceTimer = 0; p.blindTimer = 0; p.stunTimer = 0; p.stunSource = 'sans'; p.blasterCooldown = 0; p.shadeCooldown = 0; p.boostTimer = 0; p.boostCooldown = 0; p.luckySpeedTimer = 0; p.luckyVisionTimer = 0; p.luckyExposedTimer = 0; p.luckyInvisTimer = 0; p.hasItem = false; p.yaw = 0; p.tpSeq++;
     if (idx === seekerIdx) { p.role = 'seeker'; p.status = 'seeking'; p.x = (CENTER_TILE + 0.5) * TILE_SIZE; p.y = (CENTER_TILE + 0.5) * TILE_SIZE; }
     else { p.role = 'hider'; p.status = 'alive'; const sp = spawns[sIdx % spawns.length] || { r: 1, c: 1 }; sIdx++; p.x = (sp.c + 0.5) * TILE_SIZE; p.y = (sp.r + 0.5) * TILE_SIZE; }
   });
 
-  hostRoom.items = []; hostRoom.activeBlasters = []; hostRoom.activeShadeSouls = []; hostMaintainFlashlights(); hostRoom.phase = 'prep'; hostRoom.timer = PREP_DURATION; hostRoom.finalMinuteAlerted = false;
+  hostRoom.items = []; hostRoom.luckyBlock = null; hostRoom.luckySpawnTimer = LUCKY_FIRST_SPAWN_SEC; hostRoom.activeBlasters = []; hostRoom.activeShadeSouls = []; hostMaintainFlashlights(); hostRoom.phase = 'prep'; hostRoom.timer = PREP_DURATION; hostRoom.finalMinuteAlerted = false;
   hostBroadcast({ type: 'gameStarted', phase: 'prep', timer: PREP_DURATION, mapRows: encodeMapGrid(newMap) });
   hostBroadcast({ type: 'toast', message: `${list[seekerIdx].name} là NGƯỜI BẮT! Hãy chạy trốn trong 15s!`, style: 'warning' });
 });
@@ -2247,6 +2351,26 @@ function updateHUD() {
   blasterPrompt.classList.toggle('hidden', !(blasterReady && !isTouchDevice));
   shadePrompt.classList.toggle('hidden', !(shadeReady && !isTouchDevice));
   boostPrompt.classList.toggle('hidden', !(boostReady && !isTouchDevice));
+
+  // Hiển thị hiệu ứng Lucky Block hiện tại của riêng người chơi
+  let luckyMode = '', luckySec = 0, luckyText = '';
+  if ((me.luckySpeed || 0) > 0) { luckyMode = 'lucky-speed'; luckySec = me.luckySpeed; luckyText = `🎲 ⚡ TỐC ĐỘ: ${luckySec.toFixed(1)}s`; }
+  else if ((me.luckyVision || 0) > 0) { luckyMode = 'lucky-vision'; luckySec = me.luckyVision; luckyText = `🎲 👁️ NHÌN KHÁC PHE: ${luckySec.toFixed(1)}s`; }
+  else if ((me.luckyExposed || 0) > 0) { luckyMode = 'lucky-exposed'; luckySec = me.luckyExposed; luckyText = `🎲 📍 BỊ LỘ VỊ TRÍ: ${luckySec.toFixed(1)}s`; }
+  else if ((me.luckyInvis || 0) > 0) { luckyMode = 'lucky-invis'; luckySec = me.luckyInvis; luckyText = `🎲 👻 TÀNG HÌNH: ${luckySec.toFixed(1)}s`; }
+
+  hudLuckyBadge.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
+  luckyVignette.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
+  if (luckyMode && gamePhase === 'playing') {
+    hudLuckyBadge.classList.remove('hidden');
+    hudLuckyBadge.classList.add(luckyMode);
+    hudLuckyBadge.textContent = luckyText;
+    luckyVignette.classList.remove('hidden');
+    luckyVignette.classList.add(luckyMode);
+  } else {
+    hudLuckyBadge.classList.add('hidden');
+    luckyVignette.classList.add('hidden');
+  }
 }
 
 function drawMinimap(mePos, meObj) {
@@ -2296,9 +2420,46 @@ function drawMinimap(mePos, meObj) {
   }
 
   const seekerXrayPulse = (meObj && meObj.role === 'seeker' && isFinalMinute && xrayActive);
+  const myLuckyVision = !!(meObj && (meObj.luckyVision || 0) > 0);
+  const edgeMarkers = [];
+  const maxRadarPx = (w * 0.46);
+
+  // Hàm tính vị trí màn hình trên radar (nếu ngoài vòng tròn sẽ đẩy vào edgeMarkers để chấm bám viền chỉ hướng)
+  const projectToRadar = (wx, wy) => {
+    const dx = ((wx / TILE_SIZE) * cell - px) * scale;
+    const dy = ((wy / TILE_SIZE) * cell - py) * scale;
+    const cosA = Math.cos(camYaw), sinA = Math.sin(camYaw);
+    const rx = dx * cosA - dy * sinA;
+    const ry = dx * sinA + dy * cosA;
+    return { rx, ry, dist: Math.hypot(rx, ry) };
+  };
+
+  // Chấm Lucky Block trên bản đồ cho CẢ 2 BÊN đều thấy
+  if (renderLuckyBlock && gamePhase === 'playing') {
+    const lx = (renderLuckyBlock.x / TILE_SIZE) * cell;
+    const ly = (renderLuckyBlock.y / TILE_SIZE) * cell;
+    const proj = projectToRadar(renderLuckyBlock.x, renderLuckyBlock.y);
+    if (proj.dist <= maxRadarPx - 3) {
+      const sz = cell * 1.15;
+      mctx.fillStyle = '#ff8c00';
+      mctx.fillRect(lx - sz / 2, ly - sz / 2, sz, sz);
+      mctx.strokeStyle = '#fef08a';
+      mctx.lineWidth = Math.max(0.6, cell * 0.16);
+      mctx.strokeRect(lx - sz / 2, ly - sz / 2, sz, sz);
+      mctx.fillStyle = '#ffffff';
+      mctx.beginPath();
+      mctx.arc(lx, ly, cell * 0.24, 0, Math.PI * 2);
+      mctx.fill();
+    } else {
+      edgeMarkers.push({ rx: proj.rx, ry: proj.ry, dist: proj.dist, color: '#ff9500', stroke: '#fef08a', shape: 'square' });
+    }
+  }
 
   renderPlayers.forEach(p => {
     if (p.id === myId || p.status === 'eliminated') return;
+    const pInvis = ((p.luckyInvis || 0) > 0 && p.status !== 'jailed');
+    if (pInvis) return; // Tàng hình ẩn hoàn toàn khỏi bản đồ
+
     const sp = smoothPlayers[p.id] || p;
     const sx = (sp.x / TILE_SIZE) * cell;
     const sy = (sp.y / TILE_SIZE) * cell;
@@ -2309,15 +2470,55 @@ function drawMinimap(mePos, meObj) {
       mctx.arc(sx, sy, cell * 0.45, 0, Math.PI * 2);
       mctx.fill();
     }
-    if (seekerXrayPulse && p.role === 'hider' && p.status === 'alive') {
-      mctx.fillStyle = '#ff2a3c';
-      mctx.beginPath();
-      mctx.arc(sx, sy, cell * 0.52, 0, Math.PI * 2);
-      mctx.fill();
+
+    const isExposed = ((p.luckyExposed || 0) > 0 && (p.role === 'seeker' || p.status === 'alive'));
+    const isOppVision = myLuckyVision && (
+      (meObj.role === 'seeker' && p.role === 'hider' && p.status === 'alive') ||
+      (meObj.role === 'hider' && p.role === 'seeker')
+    );
+    const isNormalXray = (seekerXrayPulse && p.role === 'hider' && p.status === 'alive');
+
+    if (isExposed || isOppVision || isNormalXray) {
+      const dotCol = isExposed ? '#ffb703' : (isOppVision && p.role === 'seeker' ? '#38bdf8' : '#ff2a3c');
+      const proj = projectToRadar(sp.x, sp.y);
+      if (proj.dist <= maxRadarPx - 2) {
+        mctx.fillStyle = dotCol;
+        mctx.beginPath();
+        mctx.arc(sx, sy, cell * 0.56, 0, Math.PI * 2);
+        mctx.fill();
+        if (isExposed) {
+          mctx.strokeStyle = '#ffffff';
+          mctx.lineWidth = Math.max(0.45, cell * 0.14);
+          mctx.stroke();
+        }
+      } else if (isExposed || isOppVision) {
+        edgeMarkers.push({ rx: proj.rx, ry: proj.ry, dist: proj.dist, color: dotCol, stroke: '#ffffff', shape: 'circle' });
+      }
     }
   });
 
   mctx.restore();
+
+  // Vẽ các chấm chỉ hướng bám viền radar cho Lucky Block hoặc mục tiêu đang bị lộ / nhìn xuyên tường ở xa
+  edgeMarkers.forEach(mk => {
+    const rEdge = cx - 7;
+    const ex = cx + (mk.rx / (mk.dist || 1)) * rEdge;
+    const ey = cy + (mk.ry / (mk.dist || 1)) * rEdge;
+    mctx.save();
+    mctx.fillStyle = mk.color;
+    mctx.strokeStyle = mk.stroke;
+    mctx.lineWidth = 1.6;
+    if (mk.shape === 'square') {
+      mctx.fillRect(ex - 4.5, ey - 4.5, 9, 9);
+      mctx.strokeRect(ex - 4.5, ey - 4.5, 9, 9);
+    } else {
+      mctx.beginPath();
+      mctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.stroke();
+    }
+    mctx.restore();
+  });
 
   mctx.save();
   mctx.translate(cx, cy);
@@ -2399,6 +2600,24 @@ function animate(now) {
     mesh.userData.fl.rotation.y = t * 2.2; mesh.userData.fl.position.y = 0.65 + Math.sin(t * 3.5) * 0.12;
   });
   for (const id in groundItemMeshes) if (!activeItemIds.has(id)) { scene.remove(groundItemMeshes[id]); delete groundItemMeshes[id]; }
+
+  // Hiển thị & xoay khối Lucky Block 3D trên bản đồ
+  if (renderLuckyBlock && gamePhase === 'playing') {
+    if (!luckyBlockMesh) {
+      luckyBlockMesh = createLuckyBlockMesh();
+      scene.add(luckyBlockMesh);
+    }
+    luckyBlockMesh.visible = true;
+    luckyBlockMesh.position.set(renderLuckyBlock.x * WORLD_SCALE, 0, renderLuckyBlock.y * WORLD_SCALE);
+    luckyBlockMesh.userData.cube.rotation.y = t * 1.45;
+    luckyBlockMesh.userData.cube.rotation.x = Math.sin(t * 1.8) * 0.14;
+    luckyBlockMesh.userData.cube.position.y = 1.05 + Math.sin(t * 3.0) * 0.14;
+    const rgPulse = 1 + Math.sin(t * 4.5) * 0.14;
+    luckyBlockMesh.userData.glowRing.scale.set(rgPulse, rgPulse, 1);
+    luckyBlockMesh.userData.light.intensity = 1.65 + Math.sin(t * 4.5) * 0.45;
+  } else if (luckyBlockMesh) {
+    luckyBlockMesh.visible = false;
+  }
 
   for (let i = activeFlashBeams.length - 1; i >= 0; i--) {
     const b = activeFlashBeams[i]; b.life -= dt; const ratio = Math.max(0, b.life / b.maxLife);
@@ -2571,7 +2790,7 @@ function animate(now) {
     }
 
     const prevX = localPlayer.x, prevY = localPlayer.y;
-    let spd = meObj.role === 'seeker' ? getSeekerMoveSpeed(meObj, isFinalMinute) : HIDER_SPEED, physPhase = gamePhase;
+    let spd = getPlayerMoveSpeed(meObj, isFinalMinute), physPhase = gamePhase;
     if (meObj.status === 'jailed') spd = HIDER_SPEED * 0.75;
     else if (meObj.status === 'eliminated') { spd = HIDER_SPEED * 1.15; physPhase = 'playing'; }
 
@@ -2592,7 +2811,9 @@ function animate(now) {
   }
 
   const seekerXrayPulseOn = !!(meObj && meObj.role === 'seeker' && isFinalMinute && xrayActive);
-  if (seekerXrayPulseOn) xraySilhouetteMat.opacity = 0.45 + Math.sin(t * 10) * 0.18;
+  const myLuckyVisionOn = !!(meObj && (meObj.luckyVision || 0) > 0);
+  xraySilhouetteMat.opacity = 0.48 + Math.sin(t * 10) * 0.18;
+  exposedSilhouetteMat.opacity = 0.58 + Math.sin(t * 12) * 0.20;
 
   fpFlashlight.visible = !!(meObj && meObj.role === 'hider' && meObj.status === 'alive' && meObj.hasItem);
   if (fpFlashlight.visible) fpFlashlight.position.y = -0.30 + (localPlayer.moving ? Math.sin(t * 12) * 0.015 : Math.sin(t * 2.2) * 0.005);
@@ -2604,9 +2825,11 @@ function animate(now) {
 
   renderPlayers.forEach(p => {
     activeIds.add(p.id);
+    const pInvis = ((p.luckyInvis || 0) > 0 && p.status !== 'eliminated' && p.status !== 'jailed');
     if (p.id === myId) {
       if (playerMeshes[p.id]) playerMeshes[p.id].mesh.visible = false;
-      if (p.role === 'seeker' && localPlayer.initialized) { seekerLightPos = { x: localPlayer.x, y: localPlayer.y }; seekerLightTheme = p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal'); }
+      // Nếu Người Bắt đang tàng hình -> giấu luôn ánh sáng!
+      if (p.role === 'seeker' && localPlayer.initialized && !pInvis) { seekerLightPos = { x: localPlayer.x, y: localPlayer.y }; seekerLightTheme = p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal'); }
       return;
     }
     const sp = smoothPlayers[p.id] || { x: p.x, y: p.y, yaw: p.yaw };
@@ -2614,9 +2837,10 @@ function animate(now) {
     else { sp.x += (p.x - sp.x) * smoothAlpha; sp.y += (p.y - sp.y) * smoothAlpha; }
     let dyaw = p.yaw - sp.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
     sp.yaw += dyaw * smoothAlpha; smoothPlayers[p.id] = sp;
-    if (p.role === 'seeker') { seekerLightPos = { x: sp.x, y: sp.y }; seekerLightTheme = p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal'); }
+    if (p.role === 'seeker' && !pInvis) { seekerLightPos = { x: sp.x, y: sp.y }; seekerLightTheme = p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal'); }
 
-    const entry = syncPlayerMesh3D(p), visibleInWorld = (p.status !== 'eliminated');
+    const entry = syncPlayerMesh3D(p);
+    const visibleInWorld = (p.status !== 'eliminated' && !pInvis);
     entry.mesh.visible = visibleInWorld;
     if (visibleInWorld) {
       entry.mesh.position.set(sp.x * WORLD_SCALE, 0, sp.y * WORLD_SCALE); entry.mesh.rotation.y = sp.yaw;
@@ -2650,8 +2874,16 @@ function animate(now) {
         }
       }
 
-      const showXrayForThis = seekerXrayPulseOn && p.role === 'hider' && p.status === 'alive';
-      if (ud.xrayGroup) ud.xrayGroup.visible = showXrayForThis;
+      const isExposedToAll = ((p.luckyExposed || 0) > 0 && (p.role === 'seeker' || p.status === 'alive'));
+      const isLuckyEnemySeen = myLuckyVisionOn && (
+        (meObj.role === 'seeker' && p.role === 'hider' && p.status === 'alive') ||
+        (meObj.role === 'hider' && p.role === 'seeker')
+      );
+      const showXrayForThis = isExposedToAll || isLuckyEnemySeen || (seekerXrayPulseOn && p.role === 'hider' && p.status === 'alive');
+      if (ud.xrayGroup) {
+        ud.xrayGroup.visible = showXrayForThis;
+        if (showXrayForThis) setXrayGroupMaterial(ud.xrayGroup, isExposedToAll ? exposedSilhouetteMat : xraySilhouetteMat);
+      }
       if (entry.nameTag) {
         if (showXrayForThis) {
           entry.nameTag.visible = true; entry.nameTag.material.depthTest = false;
@@ -2691,11 +2923,14 @@ function animate(now) {
     camera.rotation.y = camYaw; camera.rotation.x = camPitch; playerFlashLight.position.copy(camera.position);
 
     const meIsHidden = !!(meObj.sansActive || meObj.knightActive || meObj.secretChar);
-    const targetFov = baseCameraFov + (
-      (meObj.role === 'seeker' && gamePhase === 'playing')
-        ? (isFinalMinute ? 3.5 : ((!meIsHidden && (meObj.boostTimer || 0) > 0) ? 8.0 : 0))
-        : 0
-    );
+    let fovBonus = 0;
+    if (gamePhase === 'playing') {
+      if (meObj.role === 'seeker') {
+        fovBonus = isFinalMinute ? 3.5 : ((!meIsHidden && (meObj.boostTimer || 0) > 0) ? 8.0 : 0);
+      }
+      if ((meObj.luckySpeed || 0) > 0) fovBonus = Math.max(fovBonus, 7.5);
+    }
+    const targetFov = baseCameraFov + fovBonus;
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
       camera.updateProjectionMatrix();

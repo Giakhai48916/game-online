@@ -13,6 +13,13 @@ const HIDER_SPEED = 206;
 const JAIL_LOCK_SECONDS = 20;
 const HIDER_MAX_HEARTS = 3;
 const MAX_ITEMS_TOTAL = 4;
+const LUCKY_FIRST_SPAWN_SEC = 30;
+const LUCKY_RESPAWN_SEC = 50;
+const LUCKY_SPEED_DURATION = 10;
+const LUCKY_SPEED_MULT = 1.32;
+const LUCKY_VISION_DURATION = 5;
+const LUCKY_EXPOSED_DURATION = 7;
+const LUCKY_INVIS_DURATION = 10;
 const BLASTER_COOLDOWN = 25;
 const BLASTER_STUN_DURATION = 5;
 const BLASTER_RANGE = 1280;
@@ -36,7 +43,7 @@ const PLAYER_RADIUS = 15;
 const PREP_DURATION = 15;
 const FINAL_MINUTE_SEC = 60;
 const XRAY_CYCLE_SEC = XRAY_ON_SEC + XRAY_OFF_SEC;
-const GAME_VERSION = 15;
+const GAME_VERSION = 16;
 const ROOM_PREFIX = 'br35-';
 
 const SKINS = [
@@ -73,7 +80,7 @@ const HATS = [
   { id: 'obito',    name: 'Mặt nạ Obito' },
   { id: 'mahoraga', name: 'Vòng Mahoraga' },
   { id: 'gojo',     name: 'Tóc Gojo' },
-  { id: 'frog',     name: 'Mặt ếch' },
+  { id: 'frog',     name: 'Mặt nạ cá xanh' },
   { id: 'shiba',    name: 'Mặt nạ Shiba' },
   { id: 'helmet',   name: 'Mũ Bảo Hộ' },
   { id: 'crown',    name: 'Vương Miện' }
