@@ -32,13 +32,13 @@ const SHADE_SOUL_RANGE = 1280;
 const SHADE_SOUL_SPEED = 780;
 const SHADE_SOUL_HIT_RADIUS = 56;
 
-// Hệ thống sự kiện ngẫu nhiên (mỗi 60s sau khi sự kiện trước kết thúc)
-const EVENT_INTERVAL_SEC = 60;
+// Hệ thống sự kiện ngẫu nhiên (mỗi 45s sau khi sự kiện trước kết thúc)
+const EVENT_INTERVAL_SEC = 45;
 const EVENT_PROB_BLACKOUT = 0.40;       // 40% Cúp điện
 const EVENT_PROB_SIGNAL_LOSS = 0.40;    // 40% Mất tín hiệu
 const EVENT_PROB_MYSTERY_DOOR = 0.20;   // 20% Cánh cửa bí ẩn
 const MYSTERY_DOOR_WAIT_SEC = 45;       // Thời gian cửa mở chờ người bước vào nếu chưa ai vào
-const MYSTERY_ROOM_TIME_LIMIT = 30;     // Ở quá 30s trong phòng bí ẩn sẽ mất 1 tim & bị đá ra
+const MYSTERY_ROOM_TIME_LIMIT = 20;     // Ở quá 20s trong phòng bí ẩn sẽ mất 1 tim & bị đá ra
 const CLOAK_SKILL_DURATION = 10;        // Kỹ năng chủ động Tàng hình + Bất tử kéo dài 10s
 const EVENT_INTERACT_DIST = 78;         // Khoảng cách tương tác sửa máy / mở cửa
 
