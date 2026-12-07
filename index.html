@@ -8,9 +8,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#121007" />
   <title>THE BACKROOMS 3D: Sinh Tồn 20 Người & Tủ Trang Phục</title>
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=17" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
 </head>
 <body>
 
@@ -65,7 +65,7 @@
           <div class="divider"><span>HOẶC VÀO PHÒNG BẠN BÈ</span></div>
 
           <div class="join-row">
-            <input id="room-code-input" type="text" maxlength="4" placeholder="Mã phòng" autocomplete="off" />
+            <input id="room-code-input" type="text" maxlength="4" placeholder="Mã phòng" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" />
             <button id="btn-join" class="btn btn-secondary">Vào Phòng</button>
           </div>
 
@@ -79,7 +79,7 @@
   <div id="lobby-screen" class="screen">
     <div class="panel lobby-panel">
       <div class="room-header">
-        <span class="room-code-wrap">MÃ PHÒNG: <strong id="lobby-room-code">----</strong> <span id="lobby-net-status" class="net-dot online" title="Trạng thái kết nối máy chủ phòng">●</span></span>
+        <span class="room-code-wrap">MÃ PHÒNG: <strong id="lobby-room-code">----</strong> <span id="lobby-net-status" class="net-dot online" title="Trạng thái kết nối máy chủ phòng">●</span><span id="lobby-net-mode" class="net-mode-tag hidden"></span></span>
         <div style="display:flex; gap:5px;">
           <button id="btn-copy-code" class="btn-small">Sao chép</button>
           <button id="btn-lobby-settings" class="btn-small">⚙️</button>
@@ -268,6 +268,11 @@
         <input id="chk-invert-y" type="checkbox" />
       </label>
 
+      <label class="toggle-row">
+        <span>⚡ Chế độ mượt (giảm delay chuột / máy yếu)</span>
+        <input id="chk-low-latency" type="checkbox" />
+      </label>
+
       <div class="settings-footer">
         <button id="btn-reset-settings" type="button" class="btn btn-secondary" style="width:42%;">Mặc định</button>
         <button id="btn-close-settings" type="button" class="btn btn-primary">Lưu &amp; Đóng</button>
@@ -275,8 +280,9 @@
     </div>
   </div>
 
-  <script src="config.js?v=16"></script>
-  <script src="model.js?v=16"></script>
-  <script src="game.js?v=16"></script>
+  <script src="config.js?v=17"></script>
+  <script src="net.js?v=17"></script>
+  <script src="model.js?v=17"></script>
+  <script src="game.js?v=17"></script>
 </body>
 </html>

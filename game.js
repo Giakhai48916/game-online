@@ -1,7 +1,7 @@
 document.getElementById('lobby-rules-text').innerHTML =
   `<b>Luật chơi:</b> Map 35&times;35 ngẫu nhiên. Người Chạy có <b>${HIDER_MAX_HEARTS} ❤️ Trái Tim</b>: bị bắt sẽ mất <b>1 ❤️</b> và vào <b>Lồng Giam</b> khóa cứu <b>${JAIL_LOCK_SECONDS}s</b> (bị bắt lần 3 hết tim sẽ <b>chết ngay</b>!). Người Bắt có kỹ năng <b>⚡ Tăng Tốc ${SEEKER_BOOST_DURATION}s</b> (hồi ${SEEKER_BOOST_COOLDOWN}s). Nhặt <b>🔦 Đèn Pin</b> (tối đa ${MAX_ITEMS_TOTAL} cây) làm <b>chói trắng ${BLIND_DURATION}s</b>. Còn <b>1 phút cuối</b>: Người Bắt tăng tốc cố định, Thấu Thị nháy <b>${XRAY_ON_SEC}s/${XRAY_OFF_SEC}s</b> và bị bắt thua ngay!`;
 
-let userSettings = { touchSens: 1.0, mouseSens: 1.0, invertY: false, bgmVol: 0.40, bgmMuted: false };
+let userSettings = { touchSens: 1.0, mouseSens: 1.0, invertY: false, lowLatency: false, bgmVol: 0.40, bgmMuted: false };
 let myCosmetics = { skin: 'white', hat: 'hutao' };
 let activeSecretChar = null; // null | 'sans' | 'knight'
 
@@ -26,6 +26,7 @@ try {
     userSettings.touchSens = Math.max(0.2, Math.min(3.0, Number(savedSet.touchSens) || 1.0));
     userSettings.mouseSens = Math.max(0.2, Math.min(3.0, Number(savedSet.mouseSens) || 1.0));
     userSettings.invertY = !!savedSet.invertY;
+    userSettings.lowLatency = !!savedSet.lowLatency;
     if (typeof savedSet.bgmVol === 'number' && !Number.isNaN(savedSet.bgmVol)) {
       userSettings.bgmVol = Math.max(0, Math.min(1, savedSet.bgmVol));
     }
@@ -183,9 +184,10 @@ function preloadSkillAudios() {
 }
 
 // Nhạc nền chơi game (TEMPOREX - Numbers loop -> bgm.mp3)
+// Không tải trước 7MB nhạc nền ngay tại màn hình menu để tránh nghẽn băng thông lúc kết nối phòng
 const gameBgmAudio = new Audio('./bgm.mp3');
 gameBgmAudio.loop = true;
-gameBgmAudio.preload = 'auto';
+gameBgmAudio.preload = 'none';
 let gameBgmShouldPlay = false;
 
 function applyBgmVolume() {
@@ -310,7 +312,7 @@ function playShadeSoulSound(volume = 0.95) {
 function createPreviewBox(canvasId, w, h) {
   const cvs = document.getElementById(canvasId);
   const ren = new THREE.WebGLRenderer({ canvas: cvs, alpha: true, antialias: true, powerPreference: 'high-performance' });
-  ren.setPixelRatio(Math.max(2, Math.min(window.devicePixelRatio || 1, 3)));
+  ren.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   ren.setSize(w, h, false);
   const sc = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(36, w / h, 0.1, 20);
@@ -435,6 +437,13 @@ const valMouseSens = document.getElementById('val-mouse-sens');
 const sliderBgmVol = document.getElementById('slider-bgm-vol');
 const valBgmVol = document.getElementById('val-bgm-vol');
 const chkInvertY = document.getElementById('chk-invert-y');
+const chkLowLatency = document.getElementById('chk-low-latency');
+
+function applyGraphicsQuality() {
+  if (typeof renderer === 'undefined' || !renderer) return;
+  const maxPr = userSettings.lowLatency ? 1.0 : 1.5;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
+}
 
 function syncSettingsUI() {
   sliderTouchSens.value = userSettings.touchSens;
@@ -444,6 +453,7 @@ function syncSettingsUI() {
   if (sliderBgmVol) sliderBgmVol.value = userSettings.bgmVol;
   if (valBgmVol) valBgmVol.textContent = Math.round(userSettings.bgmVol * 100) + '%';
   chkInvertY.checked = userSettings.invertY;
+  if (chkLowLatency) chkLowLatency.checked = userSettings.lowLatency;
   applyBgmVolume();
 }
 syncSettingsUI();
@@ -477,6 +487,14 @@ sliderMouseSens.addEventListener('input', () => {
   persistSettings();
 });
 chkInvertY.addEventListener('change', () => { userSettings.invertY = chkInvertY.checked; persistSettings(); });
+if (chkLowLatency) {
+  chkLowLatency.addEventListener('change', () => {
+    userSettings.lowLatency = chkLowLatency.checked;
+    applyGraphicsQuality();
+    if (typeof resize3D === 'function') resize3D();
+    persistSettings();
+  });
+}
 if (sliderBgmVol) {
   sliderBgmVol.addEventListener('input', () => {
     userSettings.bgmVol = Number(sliderBgmVol.value);
@@ -510,7 +528,9 @@ document.querySelectorAll('.preset-btn').forEach(btn => {
 });
 
 document.getElementById('btn-reset-settings').addEventListener('click', () => {
-  userSettings = { touchSens: 1.0, mouseSens: 1.0, invertY: false, bgmVol: 0.40, bgmMuted: false };
+  userSettings = { touchSens: 1.0, mouseSens: 1.0, invertY: false, lowLatency: false, bgmVol: 0.40, bgmMuted: false };
+  applyGraphicsQuality();
+  if (typeof resize3D === 'function') resize3D();
   syncSettingsUI(); persistSettings();
 });
 document.getElementById('btn-close-settings').addEventListener('click', closeSettingsModal);
@@ -753,7 +773,7 @@ function generateRoomCode() {
 
 const gameCanvas = document.getElementById('game-canvas');
 const renderer = new THREE.WebGLRenderer({ canvas: gameCanvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+applyGraphicsQuality();
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1b1809);
@@ -776,13 +796,51 @@ scene.add(new THREE.HemisphereLight(0xfff6d1, 0x4d431b, 0.45));
 const playerFlashLight = new THREE.PointLight(0xfff2c6, 0.75, 18);
 scene.add(playerFlashLight);
 
-const seekerRedLight = new THREE.PointLight(0xff1a24, 3.2, SEEKER_LIGHT_RANGE, 1.45);
-seekerRedLight.visible = false;
+// Toàn bộ PointLight giữ visible=true cố định trong scene (chỉ chỉnh intensity=0 khi tắt)
+// để Three.js KHÔNG BAO GIỜ biên dịch lại shader giữa trận gây đứng hình / delay chuột!
+const seekerRedLight = new THREE.PointLight(0xff1a24, 0, SEEKER_LIGHT_RANGE, 1.45);
+seekerRedLight.position.set(0, -100, 0);
 scene.add(seekerRedLight);
 
 const centerLight = new THREE.PointLight(0xffdf6b, 1.4, 24);
 centerLight.position.set((CENTER_TILE + 0.5) * 4, 3.0, (CENTER_TILE + 0.5) * 4);
 scene.add(centerLight);
+
+const luckyBlockLight = new THREE.PointLight(0xffca28, 0, 12);
+luckyBlockLight.position.set(0, -100, 0);
+scene.add(luckyBlockLight);
+
+const fxLightPool = [];
+for (let i = 0; i < 4; i++) {
+  const pl = new THREE.PointLight(0xffffff, 0, 28);
+  pl.position.set(0, -100, 0);
+  scene.add(pl);
+  fxLightPool.push({ light: pl, inUse: false, acquiredAt: 0 });
+}
+
+function acquireFxLight(colorHex, intensity, distance) {
+  let slot = fxLightPool.find(s => !s.inUse);
+  if (!slot) {
+    slot = fxLightPool.reduce((a, b) => (a.acquiredAt <= b.acquiredAt ? a : b));
+  }
+  slot.inUse = true;
+  slot.acquiredAt = performance.now();
+  slot.light.color.setHex(colorHex);
+  slot.light.distance = distance || 28;
+  slot.light.intensity = intensity || 0;
+  return slot;
+}
+
+function releaseFxLight(slot) {
+  if (!slot || !slot.light) return;
+  slot.inUse = false;
+  slot.light.intensity = 0;
+  slot.light.position.set(0, -100, 0);
+}
+
+function releaseAllFxLights() {
+  fxLightPool.forEach(releaseFxLight);
+}
 
 function createBackroomsWallTexture() {
   const c = document.createElement('canvas'); c.width = 256; c.height = 256;
@@ -841,8 +899,26 @@ function rebuildMinimapBase(grid) {
   }
 }
 
+function disposeWorldGroup(grp) {
+  if (!grp) return;
+  grp.traverse(child => {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      mats.forEach(m => {
+        if (m === sharedWallMat || m === sharedFloorMat || m === sharedCeilMat) return;
+        if (m.map) m.map.dispose();
+        m.dispose();
+      });
+    }
+  });
+}
+
 function rebuildBackroomsWorld3D(grid) {
-  if (worldGroup) scene.remove(worldGroup);
+  if (worldGroup) {
+    scene.remove(worldGroup);
+    disposeWorldGroup(worldGroup);
+  }
   worldGroup = new THREE.Group(); scene.add(worldGroup);
   const N = grid.length, worldW = N * 4, wallH = 3.6;
 
@@ -910,9 +986,9 @@ function spawnFlashBeamEffect(x, y, yaw) {
   geo.translate(0, -length / 2, 0); geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({ color: 0xffffe8, transparent: true, opacity: 0.56, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
   const cone = new THREE.Mesh(geo, mat); cone.position.set(x * WORLD_SCALE, 1.42, y * WORLD_SCALE); cone.rotation.y = yaw; scene.add(cone);
-  const light = new THREE.PointLight(0xffffff, 3.6, Math.max(26, length * 1.15));
-  light.position.set((x - Math.sin(yaw) * 65) * WORLD_SCALE, 1.65, (y - Math.cos(yaw) * 65) * WORLD_SCALE); scene.add(light);
-  activeFlashBeams.push({ mesh: cone, light, life: 0.72, maxLife: 0.72 });
+  const lightSlot = acquireFxLight(0xffffff, 3.6, Math.max(26, length * 1.15));
+  lightSlot.light.position.set((x - Math.sin(yaw) * 65) * WORLD_SCALE, 1.65, (y - Math.cos(yaw) * 65) * WORLD_SCALE);
+  activeFlashBeams.push({ mesh: cone, lightSlot, life: 0.72, maxLife: 0.72 });
 }
 
 function spawnGasterBlaster3D(x, y, yaw, beamDist, chargeSec, beamSec) {
@@ -922,6 +998,10 @@ function spawnGasterBlaster3D(x, y, yaw, beamDist, chargeSec, beamSec) {
   mesh.rotation.y = yaw;
   mesh.scale.set(0.15, 0.15, 0.15);
   scene.add(mesh);
+
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  const lightSlot = acquireFxLight(0x38bdf8, 1.5, 32);
+  lightSlot.light.position.set(x * WORLD_SCALE + fx * 1.2, 1.92, y * WORLD_SCALE + fz * 1.2);
 
   // Tính âm lượng theo khoảng cách tới đầu xương / đường tia laser (gần nghe cực đã, xa nhỏ dần)
   let vol = 0.96;
@@ -935,6 +1015,7 @@ function spawnGasterBlaster3D(x, y, yaw, beamDist, chargeSec, beamSec) {
 
   activeBlasters3D.push({
     mesh,
+    lightSlot,
     baseX: x * WORLD_SCALE,
     baseY: 1.92,
     baseZ: y * WORLD_SCALE,
@@ -956,7 +1037,9 @@ function spawnShadeSoul3D(x, y, yaw, range, speed) {
   burstMesh.rotation.y = yaw;
   burstMesh.scale.set(0.35, 0.35, 0.35);
   scene.add(burstMesh);
-  activeVoidBursts3D.push({ mesh: burstMesh, elapsed: 0, duration: 0.42 });
+  const burstLightSlot = acquireFxLight(0xa78bfa, 3.6, 22);
+  burstLightSlot.light.position.set(x * WORLD_SCALE, 1.48, y * WORLD_SCALE);
+  activeVoidBursts3D.push({ mesh: burstMesh, lightSlot: burstLightSlot, elapsed: 0, duration: 0.42 });
 
   // 2. Tinh linh Hư Không Shade Soul lao thẳng siêu xa xuyên tường
   const mesh = createShadeSoulMesh();
@@ -964,6 +1047,8 @@ function spawnShadeSoul3D(x, y, yaw, range, speed) {
   mesh.rotation.y = yaw;
   mesh.scale.set(0.45, 0.45, 0.45);
   scene.add(mesh);
+  const soulLightSlot = acquireFxLight(0x8b6dff, 3.2, 28);
+  soulLightSlot.light.position.set(x * WORLD_SCALE, 1.48, y * WORLD_SCALE);
 
   // Tính âm lượng theo khoảng cách gần nhất tới đường bay Shade Soul
   let vol = 0.96;
@@ -977,6 +1062,7 @@ function spawnShadeSoul3D(x, y, yaw, range, speed) {
 
   activeShadeSouls3D.push({
     mesh,
+    lightSlot: soulLightSlot,
     startX: x,
     startY: y,
     yaw,
@@ -1022,15 +1108,14 @@ function syncPlayerMesh3D(p) {
   return entry;
 }
 
-let peer = null, isHost = false, myId = null, currentRoomCode = null;
-let hostConn = null; const guestConns = {};
+let hostNetSession = null, guestNetSession = null, isHost = false, myId = null, currentRoomCode = null;
 let hostRoom = null, hostLoopHandle = null, botCounter = 0, itemUidCounter = 0;
 
 let configuredDuration = 180, gamePhase = 'lobby', gameTimer = 0;
 let isFinalMinute = false, xrayActive = false, xrayCountdown = 0;
 let renderPlayers = [], renderItems = [], renderLuckyBlock = null; const smoothPlayers = {};
 let localPlayer = { x: 0, y: 0, tpSeq: -1, initialized: false, moving: false };
-let lastPosSendMs = 0, swipeTipTimer = null;
+let lastPosSendMs = 0, swipeTipTimer = null, hudDirty = false, lastReqMapMs = 0;
 
 const menuScreen = document.getElementById('menu-screen');
 const lobbyScreen = document.getElementById('lobby-screen');
@@ -1043,6 +1128,7 @@ const btnCreate = document.getElementById('btn-create');
 const btnJoin = document.getElementById('btn-join');
 const lobbyCodeEl = document.getElementById('lobby-room-code');
 const lobbyNetStatus = document.getElementById('lobby-net-status');
+const lobbyNetMode = document.getElementById('lobby-net-mode');
 const btnDurMinus = document.getElementById('btn-dur-minus');
 const btnDurPlus = document.getElementById('btn-dur-plus');
 const durationDisplay = document.getElementById('duration-display');
@@ -1172,8 +1258,8 @@ function syncMyCosmeticsToRoom() {
     hostRoom.players[myId].wantsKnight = (secretWanted === 'knight');
     assignUniqueSecretsInRoom(false);
     if (hostRoom.phase === 'lobby') hostEmitLobby();
-  } else if (hostConn && hostConn.open) {
-    hostConn.send({
+  } else if (guestNetSession && guestNetSession.isOpen()) {
+    guestNetSession.send({
       type: 'cosmetics', skin: myCosmetics.skin, hat: myCosmetics.hat,
       wantsSans: secretWanted === 'sans', wantsKnight: secretWanted === 'knight'
     });
@@ -1182,11 +1268,11 @@ function syncMyCosmeticsToRoom() {
 
 function hostBroadcast(packet) {
   handleClientPacket(packet);
-  for (const pid in guestConns) if (guestConns[pid] && guestConns[pid].open) guestConns[pid].send(packet);
+  if (hostNetSession) hostNetSession.broadcast(packet);
 }
 function hostSendTo(pid, packet) {
   if (pid === myId) handleClientPacket(packet);
-  else if (guestConns[pid] && guestConns[pid].open) guestConns[pid].send(packet);
+  else if (hostNetSession) hostNetSession.sendTo(pid, packet);
 }
 function hostEmitLobby() {
   if (!hostRoom) return;
@@ -1720,7 +1806,10 @@ function handleClientPacket(data) {
   if (data.type === 'lobbyUpdate') {
     gamePhase = data.phase; currentRoomCode = data.code; configuredDuration = data.matchDuration || 180;
     lobbyCodeEl.textContent = data.code; durationDisplay.textContent = formatClock(configuredDuration);
-    endOverlay.classList.add('hidden'); blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); seekerRedLight.visible = false;
+    endOverlay.classList.add('hidden'); blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); hudLuckyBadge._luckyKey = '';
+    seekerRedLight.intensity = 0; seekerRedLight.position.set(0, -100, 0);
+    luckyBlockLight.intensity = 0; luckyBlockLight.position.set(0, -100, 0);
+    releaseAllFxLights();
     stopGameBgm();
     showScreen(lobbyScreen);
 
@@ -1761,15 +1850,22 @@ function handleClientPacket(data) {
     for (const id in groundItemMeshes) { scene.remove(groundItemMeshes[id]); delete groundItemMeshes[id]; }
     if (luckyBlockMesh) { scene.remove(luckyBlockMesh); luckyBlockMesh = null; }
     renderLuckyBlock = null;
-    for (let i = activeBlasters3D.length - 1; i >= 0; i--) { scene.remove(activeBlasters3D[i].mesh); disposeObject3D(activeBlasters3D[i].mesh); }
+    for (let i = activeFlashBeams.length - 1; i >= 0; i--) { scene.remove(activeFlashBeams[i].mesh); activeFlashBeams[i].mesh.geometry.dispose(); activeFlashBeams[i].mesh.material.dispose(); releaseFxLight(activeFlashBeams[i].lightSlot); }
+    activeFlashBeams.length = 0;
+    for (let i = activeBlasters3D.length - 1; i >= 0; i--) { scene.remove(activeBlasters3D[i].mesh); disposeObject3D(activeBlasters3D[i].mesh); releaseFxLight(activeBlasters3D[i].lightSlot); }
     activeBlasters3D.length = 0;
-    for (let i = activeShadeSouls3D.length - 1; i >= 0; i--) { scene.remove(activeShadeSouls3D[i].mesh); disposeObject3D(activeShadeSouls3D[i].mesh); }
+    for (let i = activeShadeSouls3D.length - 1; i >= 0; i--) { scene.remove(activeShadeSouls3D[i].mesh); disposeObject3D(activeShadeSouls3D[i].mesh); releaseFxLight(activeShadeSouls3D[i].lightSlot); }
     activeShadeSouls3D.length = 0;
-    for (let i = activeVoidBursts3D.length - 1; i >= 0; i--) { scene.remove(activeVoidBursts3D[i].mesh); disposeObject3D(activeVoidBursts3D[i].mesh); }
+    for (let i = activeVoidBursts3D.length - 1; i >= 0; i--) { scene.remove(activeVoidBursts3D[i].mesh); disposeObject3D(activeVoidBursts3D[i].mesh); releaseFxLight(activeVoidBursts3D[i].lightSlot); }
     activeVoidBursts3D.length = 0;
+    releaseAllFxLights();
+    luckyBlockLight.intensity = 0; luckyBlockLight.position.set(0, -100, 0);
+    seekerRedLight.intensity = 0; seekerRedLight.position.set(0, -100, 0);
     stunOverlay.classList.add('hidden');
     for (const id in smoothPlayers) delete smoothPlayers[id];
     boostVignette.classList.add('hidden');
+    hudLuckyBadge._luckyKey = '';
+    hudDirty = true;
     showScreen(gameScreen); resize3D(); detectTouchControls(); showTemporarySwipeTip(); startGameBgm(true);
   } else if (data.type === 'gameState') {
     gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = !!data.isFinalMinute;
@@ -1780,7 +1876,15 @@ function handleClientPacket(data) {
       localPlayer.x = me.x; localPlayer.y = me.y; localPlayer.tpSeq = me.tpSeq; localPlayer.initialized = true;
     }
     renderPlayers.forEach(p => { if (!smoothPlayers[p.id]) smoothPlayers[p.id] = { x: p.x, y: p.y, yaw: p.yaw }; });
-    updateHUD();
+    // Tự phục hồi nếu gói gameStarted bị rớt trên mạng yếu lúc chủ phòng bấm Bắt Đầu
+    if (!isHost && (gamePhase === 'prep' || gamePhase === 'playing') && !gameScreen.classList.contains('active')) {
+      const nowMs = performance.now();
+      if (guestNetSession && guestNetSession.isOpen() && nowMs - lastReqMapMs >= 800) {
+        lastReqMapMs = nowMs;
+        guestNetSession.send({ type: 'reqMap' });
+      }
+    }
+    hudDirty = true;
   } else if (data.type === 'flashEffect') spawnFlashBeamEffect(data.x, data.y, data.yaw);
   else if (data.type === 'blasterEffect') spawnGasterBlaster3D(data.x, data.y, data.yaw, data.beamDist, data.chargeSec, data.beamSec);
   else if (data.type === 'shadeSoulEffect') spawnShadeSoul3D(data.x, data.y, data.yaw, data.range, data.speed);
@@ -1789,7 +1893,11 @@ function handleClientPacket(data) {
   else if (data.type === 'luckySound') playLuckyBlockSound(data.mode);
   else if (data.type === 'toast') showToast(data.message, data.style || 'info');
   else if (data.type === 'gameEnded') {
-    gamePhase = 'ended'; isFinalMinute = false; xrayActive = false; blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); seekerRedLight.visible = false; stopGameBgm();
+    gamePhase = 'ended'; isFinalMinute = false; xrayActive = false; blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); hudLuckyBadge._luckyKey = '';
+    seekerRedLight.intensity = 0; seekerRedLight.position.set(0, -100, 0);
+    luckyBlockLight.intensity = 0; luckyBlockLight.position.set(0, -100, 0);
+    releaseAllFxLights();
+    stopGameBgm();
     settingsOverlay.classList.add('hidden'); if (document.pointerLockElement) document.exitPointerLock();
     const myRes = data.results.find(r => r.id === myId);
     if (myRes) { endPersonalTitle.textContent = myRes.outcome === 'win' ? '🏆 BẠN ĐÃ CHIẾN THẮNG!' : '💀 BẠN ĐÃ THUA CUỘC!'; endPersonalTitle.style.color = myRes.outcome === 'win' ? '#4ade80' : '#ff6b6b'; }
@@ -1808,268 +1916,217 @@ function setMenuLoading(loading, text) { btnCreate.disabled = loading; btnJoin.d
 btnDurMinus.addEventListener('click', () => { if (isHost && hostRoom) { hostRoom.matchDuration = Math.max(90, hostRoom.matchDuration - 30); hostEmitLobby(); } });
 btnDurPlus.addEventListener('click', () => { if (isHost && hostRoom) { hostRoom.matchDuration = Math.min(600, hostRoom.matchDuration + 30); hostEmitLobby(); } });
 
-let hostReconnectTimer = null;
-let joinAbortFn = null;
-
-function setLobbyNetBadge(state, titleText) {
-  if (!lobbyNetStatus) return;
-  lobbyNetStatus.classList.remove('online', 'reconnecting', 'offline');
-  lobbyNetStatus.classList.add(state);
-  lobbyNetStatus.title = titleText || '';
-}
-
-function clearHostReconnectTimer() {
-  if (hostReconnectTimer) { clearTimeout(hostReconnectTimer); hostReconnectTimer = null; }
-}
-
-function scheduleHostPeerReconnect(delayMs = 1500) {
-  clearHostReconnectTimer();
-  if (!isHost || !peer || peer.destroyed || !peer.disconnected) return;
-  setLobbyNetBadge('reconnecting', 'Đang kết nối lại máy chủ phòng...');
-  hostReconnectTimer = setTimeout(() => {
-    hostReconnectTimer = null;
-    if (!isHost || !peer || peer.destroyed) return;
-    if (peer.disconnected) {
-      try { peer.reconnect(); } catch (e) {}
-      scheduleHostPeerReconnect(Math.min(6000, Math.round(delayMs * 1.5)));
+function setLobbyNetBadge(state, titleText, modeTag = '') {
+  if (lobbyNetStatus) {
+    lobbyNetStatus.classList.remove('online', 'reconnecting', 'offline');
+    lobbyNetStatus.classList.add(state);
+    lobbyNetStatus.title = titleText || '';
+  }
+  if (lobbyNetMode) {
+    lobbyNetMode.classList.remove('relay', 'reconnecting', 'hidden');
+    if (!modeTag) {
+      lobbyNetMode.classList.add('hidden');
+      lobbyNetMode.textContent = '';
+    } else {
+      lobbyNetMode.textContent = modeTag;
+      if (state === 'reconnecting') lobbyNetMode.classList.add('reconnecting');
+      else if (modeTag.toLowerCase().includes('relay')) lobbyNetMode.classList.add('relay');
     }
-  }, delayMs);
-}
-
-function wakePeerConnectionIfNeeded() {
-  if (isHost && peer && !peer.destroyed && peer.disconnected) {
-    scheduleHostPeerReconnect(400);
   }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) wakePeerConnectionIfNeeded(); });
-window.addEventListener('online', wakePeerConnectionIfNeeded);
 
-function describePeerError(err, code = '') {
-  const t = err?.type || '';
-  if (t === 'peer-unavailable') return `Không tìm thấy phòng ${code}! (Kiểm tra lại mã hoặc bảo Chủ phòng giữ tab game mở)`;
-  if (t === 'unavailable-id') return 'Mã phòng vừa bị trùng, đang tạo mã khác...';
-  if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') {
-    return 'Máy chủ tín hiệu tạm chập chờn — thử bấm lại sau 2 giây!';
-  }
-  if (t === 'webrtc') return 'Trình duyệt/Wi-Fi đang chặn WebRTC, đang thử chuyển tuyến...';
-  return `Lỗi kết nối (${t || 'unknown'}). Hãy thử bấm lại!`;
+function wakeNetConnectionsIfNeeded() {
+  if (hostNetSession) hostNetSession.wake();
+  if (guestNetSession) guestNetSession.wake();
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wakeNetConnectionsIfNeeded(); });
+window.addEventListener('pageshow', wakeNetConnectionsIfNeeded);
+window.addEventListener('online', wakeNetConnectionsIfNeeded);
+window.addEventListener('pagehide', (e) => {
+  if (!e.persisted) {
+    if (hostNetSession) hostNetSession.destroy();
+    if (guestNetSession) guestNetSession.destroy();
+  }
+});
+
+// Tự động dọn khoảng trắng & viết hoa khi dán mã phòng từ Discord/Zalo trên điện thoại
+function sanitizeRoomCode(raw) {
+  return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+}
+roomCodeInput.addEventListener('paste', (e) => {
+  const txt = (e.clipboardData || window.clipboardData)?.getData('text');
+  if (txt) {
+    e.preventDefault();
+    roomCodeInput.value = sanitizeRoomCode(txt);
+  }
+});
+roomCodeInput.addEventListener('input', () => {
+  const clean = sanitizeRoomCode(roomCodeInput.value);
+  if (roomCodeInput.value !== clean) roomCodeInput.value = clean;
+});
+roomCodeInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); btnJoin.click(); }
+});
 
 function resetPreviousNetworkSession() {
-  clearHostReconnectTimer();
-  if (joinAbortFn) { joinAbortFn(); joinAbortFn = null; }
-  for (const pid in guestConns) {
-    try { guestConns[pid]?.close(); } catch (e) {}
-    delete guestConns[pid];
-  }
-  if (hostConn) { try { hostConn.close(); } catch (e) {} hostConn = null; }
-  if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+  if (hostLoopHandle) { hostLoopHandle.stop(); hostLoopHandle = null; }
+  if (hostNetSession) { try { hostNetSession.destroy(); } catch (e) {} hostNetSession = null; }
+  if (guestNetSession) { try { guestNetSession.destroy(); } catch (e) {} guestNetSession = null; }
+  hostRoom = null;
 }
 
 btnCreate.addEventListener('click', () => {
   const name = nameInput.value.trim(); if (!name) { menuError.textContent = 'Vui lòng nhập tên của bạn!'; return; }
   try { localStorage.setItem('br3d_name', name); } catch (e) {}
 
-  let createRetries = 0;
+  resetPreviousNetworkSession();
+  setMenuLoading(true, 'Đang khởi tạo phòng 20 người...');
+  const code = generateRoomCode();
+  isHost = true;
 
-  function openHostPeer() {
-    resetPreviousNetworkSession();
-    setMenuLoading(true, createRetries > 0 ? `Đang thử tạo phòng lại (${createRetries + 1}/3)...` : 'Đang khởi tạo phòng 20 người...');
-    const code = generateRoomCode();
-    isHost = true;
-    peer = new Peer(ROOM_PREFIX + code, createPeerConfig(false));
-
-    let opened = false;
-    const openTimeout = setTimeout(() => {
-      if (opened) return;
-      if (createRetries < 2) {
-        createRetries++;
-        openHostPeer();
-      } else {
-        resetPreviousNetworkSession();
-        setMenuLoading(false, 'Máy chủ tạo phòng phản hồi chậm, bấm Tạo Phòng lại nhé!');
-      }
-    }, 9000);
-
-    peer.on('open', (id) => {
-      opened = true;
-      clearTimeout(openTimeout);
-      clearHostReconnectTimer();
-      myId = id; currentRoomCode = code; setMenuLoading(false, '');
-      setLobbyNetBadge('online', 'Phòng đang hoạt động ổn định');
+  hostNetSession = BRNet.createHostRoom(code, {
+    onReady: ({ hostId }) => {
+      myId = hostId;
+      currentRoomCode = code;
+      setMenuLoading(false, '');
+      setLobbyNetBadge('online', 'Phòng đang hoạt động ổn định', 'HOST');
       if (!hostRoom || hostRoom.code !== code) {
-        hostRoom = { code, hostId: id, phase: 'lobby', timer: 0, matchDuration: 180, finalMinuteAlerted: false, items: [], luckyBlock: null, luckySpawnTimer: LUCKY_FIRST_SPAWN_SEC, activeBlasters: [], activeShadeSouls: [], players: { [id]: createPlayerObj(id, name, myCosmetics, false) } };
+        hostRoom = {
+          code, hostId, phase: 'lobby', timer: 0, matchDuration: 180, finalMinuteAlerted: false,
+          items: [], luckyBlock: null, luckySpawnTimer: LUCKY_FIRST_SPAWN_SEC,
+          activeBlasters: [], activeShadeSouls: [],
+          players: { [hostId]: createPlayerObj(hostId, name, myCosmetics, false) }
+        };
         startHostGameLoop();
       }
       hostEmitLobby();
-    });
+    },
 
-    peer.on('disconnected', () => {
-      if (!peer || peer.destroyed) return;
-      scheduleHostPeerReconnect(1200);
-    });
+    onStatus: (state, detail) => {
+      setLobbyNetBadge(state, detail, state === 'reconnecting' ? 'Nối lại...' : 'HOST');
+    },
 
-    peer.on('connection', (conn) => {
-      conn.on('data', (msg) => {
-        if (!msg || !msg.type) return;
-        if (msg.type === 'join') {
-          if (typeof GAME_VERSION !== 'undefined' && msg.version && msg.version !== GAME_VERSION) {
-            conn.send({ type: 'error', message: `Khác phiên bản game (Chủ phòng v${GAME_VERSION}, bạn v${msg.version})! Hãy tải lại trang (Ctrl+F5).` });
-            setTimeout(() => conn.close(), 350);
-            return;
-          }
-          if (hostRoom.phase !== 'lobby' && hostRoom.phase !== 'ended') { conn.send({ type: 'error', message: 'Phòng đang trong trận!' }); setTimeout(() => conn.close(), 300); return; }
-          if (Object.keys(hostRoom.players).length >= MAX_PLAYERS) { conn.send({ type: 'error', message: 'Phòng đã đầy!' }); setTimeout(() => conn.close(), 300); return; }
-          guestConns[conn.peer] = conn; hostRoom.players[conn.peer] = createPlayerObj(conn.peer, msg.name, { skin: msg.skin, hat: msg.hat }, false); hostEmitLobby();
-        } else if (msg.type === 'cosmetics') {
-          const pl = hostRoom.players[conn.peer];
-          if (pl) { pl.skin = msg.skin; pl.hat = msg.hat; pl.wantsSans = !!msg.wantsSans; pl.wantsKnight = !!msg.wantsKnight; if (hostRoom.phase === 'lobby') hostEmitLobby(); }
+    validateJoin: (msg) => {
+      if (!hostRoom) return { ok: false, reason: 'Phòng chưa sẵn sàng, vui lòng thử lại!' };
+      if (typeof GAME_VERSION !== 'undefined' && msg.version && msg.version !== GAME_VERSION) {
+        return { ok: false, reason: `Khác phiên bản game (Chủ phòng v${GAME_VERSION}, bạn v${msg.version})! Hãy tải lại trang (Ctrl+F5).` };
+      }
+      if (hostRoom.phase !== 'lobby' && hostRoom.phase !== 'ended') {
+        return { ok: false, reason: 'Phòng đang trong trận!' };
+      }
+      if (Object.keys(hostRoom.players).length >= MAX_PLAYERS) {
+        return { ok: false, reason: `Phòng đã đầy (${MAX_PLAYERS}/${MAX_PLAYERS})!` };
+      }
+      return { ok: true };
+    },
+
+    onGuestJoined: (peerId, msg) => {
+      if (!hostRoom) return;
+      hostRoom.players[peerId] = createPlayerObj(peerId, msg.name, { skin: msg.skin, hat: msg.hat }, false);
+      hostEmitLobby();
+    },
+
+    onGuestResync: () => {
+      if (hostRoom && (hostRoom.phase === 'lobby' || hostRoom.phase === 'ended')) hostEmitLobby();
+    },
+
+    onGuestData: (peerId, msg) => {
+      if (!hostRoom || !msg || !msg.type) return;
+      if (msg.type === 'cosmetics') {
+        const pl = hostRoom.players[peerId];
+        if (pl) {
+          pl.skin = msg.skin; pl.hat = msg.hat;
+          pl.wantsSans = !!msg.wantsSans; pl.wantsKnight = !!msg.wantsKnight;
+          if (hostRoom.phase === 'lobby') hostEmitLobby();
         }
-        else if (msg.type === 'pos') hostAcceptGuestPos(conn.peer, msg);
-        else if (msg.type === 'rescue') hostHandleRescue(conn.peer, msg);
-        else if (msg.type === 'useItem') hostHandleUseFlashlight(conn.peer, msg);
-        else if (msg.type === 'blaster') hostHandleBlaster(conn.peer, msg);
-        else if (msg.type === 'shadeSoul') hostHandleShadeSoul(conn.peer, msg);
-        else if (msg.type === 'seekerBoost') hostHandleSeekerBoost(conn.peer, msg);
-      });
-      conn.on('close', () => {
-        const left = hostRoom.players[conn.peer], hadItem = left?.hasItem;
-        delete guestConns[conn.peer]; delete hostRoom.players[conn.peer];
-        if (hadItem) hostMaintainFlashlights();
-        if (left) hostBroadcast({ type: 'toast', message: `${left.name} đã rời phòng.`, style: 'info' });
-        if (hostRoom.phase === 'lobby' || hostRoom.phase === 'ended') hostEmitLobby(); else hostCheckMatchEnd();
-      });
-    });
-
-    peer.on('error', (err) => {
-      clearTimeout(openTimeout);
-      if (!opened && (err.type === 'unavailable-id' || err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') && createRetries < 2) {
-        createRetries++;
-        setTimeout(openHostPeer, 600);
-        return;
       }
-      if (opened) {
-        // Nếu phòng đã mở sẵn và chỉ bị gián đoạn tạm thời -> tự nối lại ngầm, không đá người chơi
-        setLobbyNetBadge('reconnecting', 'Đang tự động nối lại máy chủ phòng...');
-        scheduleHostPeerReconnect(1500);
-        return;
+      else if (msg.type === 'pos') hostAcceptGuestPos(peerId, msg);
+      else if (msg.type === 'rescue') hostHandleRescue(peerId, msg);
+      else if (msg.type === 'useItem') hostHandleUseFlashlight(peerId, msg);
+      else if (msg.type === 'blaster') hostHandleBlaster(peerId, msg);
+      else if (msg.type === 'shadeSoul') hostHandleShadeSoul(peerId, msg);
+      else if (msg.type === 'seekerBoost') hostHandleSeekerBoost(peerId, msg);
+      else if (msg.type === 'reqMap') {
+        if ((hostRoom.phase === 'prep' || hostRoom.phase === 'playing') && activeMapGrid.length > 0) {
+          hostSendTo(peerId, { type: 'gameStarted', phase: hostRoom.phase, timer: Math.ceil(hostRoom.timer), mapRows: encodeMapGrid(activeMapGrid) });
+        }
       }
-      setMenuLoading(false, describePeerError(err, code));
-    });
-  }
+    },
 
-  openHostPeer();
+    onGuestClose: (peerId) => {
+      if (!hostRoom) return;
+      const left = hostRoom.players[peerId], hadItem = left?.hasItem;
+      delete hostRoom.players[peerId];
+      if (hadItem) hostMaintainFlashlights();
+      if (left) hostBroadcast({ type: 'toast', message: `${left.name} đã rời phòng.`, style: 'info' });
+      if (hostRoom.phase === 'lobby' || hostRoom.phase === 'ended') hostEmitLobby(); else hostCheckMatchEnd();
+    },
+
+    onFatalError: (msg) => {
+      resetPreviousNetworkSession();
+      setMenuLoading(false, msg);
+    }
+  });
 });
 
 btnJoin.addEventListener('click', () => {
-  const name = nameInput.value.trim(), code = roomCodeInput.value.trim().toUpperCase();
+  const name = nameInput.value.trim();
+  const code = sanitizeRoomCode(roomCodeInput.value);
+  roomCodeInput.value = code;
   if (!name) { menuError.textContent = 'Vui lòng nhập tên của bạn!'; return; }
   if (code.length !== 4) { menuError.textContent = 'Mã phòng phải gồm 4 ký tự!'; return; }
   try { localStorage.setItem('br3d_name', name); } catch (e) {}
 
   resetPreviousNetworkSession();
   isHost = false;
+  setMenuLoading(true, `Đang kết nối tới phòng ${code}...`);
 
-  let aborted = false;
-  let connected = false;
-  let attemptTimer = null;
-  let attempt = 0;
-  const maxAttempts = 3; // Lần 1 & 2: nối trực tiếp (LAN/P2P), Lần 3: ép chuyển tiếp TURN (vượt lỗi router Wi-Fi chặn nội bộ)
+  guestNetSession = BRNet.joinRoom(code, {
+    name,
+    skin: myCosmetics.skin,
+    hat: myCosmetics.hat,
+    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 17
+  }, {
+    onProgress: (text) => {
+      setMenuLoading(true, text);
+    },
 
-  joinAbortFn = () => {
-    aborted = true;
-    if (attemptTimer) { clearTimeout(attemptTimer); attemptTimer = null; }
-  };
+    onJoined: (assignedId, mode) => {
+      myId = assignedId;
+      currentRoomCode = code;
+      setMenuLoading(false, '');
+      const tag = (mode === 'p2p' || mode === 'peerjs') ? 'P2P' : 'Relay';
+      const title = (mode === 'p2p' || mode === 'peerjs')
+        ? 'Đã kết nối trực tiếp tới chủ phòng (P2P)'
+        : 'Đã kết nối qua máy chủ chuyển tiếp ổn định (Relay)';
+      setLobbyNetBadge('online', title, tag);
+    },
 
-  function runJoinAttempt() {
-    if (aborted || connected) return;
-    attempt++;
-    const useRelayOnly = (attempt === maxAttempts);
+    onTransportChange: (mode, text) => {
+      if (mode === 'reconnecting') setLobbyNetBadge('reconnecting', text || 'Đang nối lại...', 'Nối lại...');
+      else if (mode === 'p2p' || mode === 'peerjs') setLobbyNetBadge('online', text || 'Đã kết nối trực tiếp (P2P)', 'P2P');
+      else setLobbyNetBadge('online', text || 'Kết nối ổn định qua Relay', 'Relay');
+    },
 
-    if (attemptTimer) { clearTimeout(attemptTimer); attemptTimer = null; }
-    if (hostConn) { try { hostConn.close(); } catch (e) {} hostConn = null; }
-    if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+    onData: (msg) => handleClientPacket(msg),
 
-    if (attempt === 1) setMenuLoading(true, `Đang kết nối tới phòng ${code}...`);
-    else if (attempt === 2) setMenuLoading(true, `Đang bắt tay lại với phòng ${code} (Lần 2/3)...`);
-    else setMenuLoading(true, `Wi-Fi đang chặn nối thẳng, chuyển sang tuyến dự phòng TURN (Lần 3/3)...`);
+    onRejected: (reason) => {
+      guestNetSession = null;
+      setMenuLoading(false, reason);
+    },
 
-    const localPeer = new Peer(createPeerConfig(useRelayOnly));
-    peer = localPeer;
-    let attemptDone = false;
+    onFailed: (reason) => {
+      guestNetSession = null;
+      setMenuLoading(false, reason);
+    },
 
-    const retryOrFail = (reasonMsg, fatal = false) => {
-      if (attemptDone || aborted || connected || peer !== localPeer) return;
-      attemptDone = true;
-      if (attemptTimer) { clearTimeout(attemptTimer); attemptTimer = null; }
-
-      if (!fatal && attempt < maxAttempts) {
-        setTimeout(runJoinAttempt, 450);
-      } else {
-        try { localPeer.destroy(); } catch (e) {}
-        if (peer === localPeer) peer = null;
-        joinAbortFn = null;
-        setMenuLoading(false, reasonMsg || `Không kết nối được tới phòng ${code}! Hãy thử bấm Vào Phòng lại.`);
-      }
-    };
-
-    attemptTimer = setTimeout(() => {
-      retryOrFail(`Hết thời gian kết nối tới phòng ${code}! (Kiểm tra Chủ phòng còn mở game & cùng phiên bản v${GAME_VERSION})`, false);
-    }, useRelayOnly ? 9000 : 5500);
-
-    localPeer.on('open', (id) => {
-      if (aborted || attemptDone || peer !== localPeer) return;
-      myId = id;
-      const conn = localPeer.connect(ROOM_PREFIX + code, { reliable: true, serialization: 'json' });
-      hostConn = conn;
-
-      conn.on('open', () => {
-        if (aborted || peer !== localPeer) return;
-        connected = true;
-        attemptDone = true;
-        if (attemptTimer) { clearTimeout(attemptTimer); attemptTimer = null; }
-        joinAbortFn = null;
-        setMenuLoading(false, '');
-        setLobbyNetBadge('online', 'Đã kết nối tới chủ phòng');
-        conn.send({
-          type: 'join',
-          name,
-          skin: myCosmetics.skin,
-          hat: myCosmetics.hat,
-          version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 16
-        });
-      });
-
-      conn.on('data', (msg) => handleClientPacket(msg));
-
-      conn.on('error', () => {
-        if (!connected) retryOrFail('Kết nối gián đoạn, đang thử lại...', false);
-      });
-
-      conn.on('close', () => {
-        if (connected && peer === localPeer) {
-          stopGameBgm();
-          showScreen(menuScreen);
-          menuError.textContent = 'Chủ phòng đã đóng phòng hoặc mất kết nối.';
-        } else if (!connected) {
-          retryOrFail('Kết nối bị ngắt trước khi vào phòng.', false);
-        }
-      });
-    });
-
-    localPeer.on('error', (err) => {
-      if (connected) return;
-      // Nếu mã phòng thật sự không tồn tại ở lần đầu -> thử thêm 1 lần nữa đề phòng Host vừa reconnect, lần 2 vẫn không thấy thì báo ngay
-      const isNotFound = (err.type === 'peer-unavailable');
-      if (isNotFound && attempt >= 2) {
-        retryOrFail(describePeerError(err, code), true);
-      } else {
-        retryOrFail(describePeerError(err, code), false);
-      }
-    });
-  }
-
-  runJoinAttempt();
+    onDisconnect: (reason) => {
+      guestNetSession = null;
+      stopGameBgm();
+      showScreen(menuScreen);
+      setMenuLoading(false, reason || 'Chủ phòng đã đóng phòng hoặc mất kết nối.');
+    }
+  });
 });
 
 document.getElementById('btn-copy-code').addEventListener('click', () => {
@@ -2111,6 +2168,7 @@ btnStartGame.addEventListener('click', () => {
 btnBackLobby.addEventListener('click', () => { if (isHost && hostRoom) { hostRoom.phase = 'lobby'; hostEmitLobby(); } });
 
 const keys = {}; let camYaw = 0, camPitch = 0, joystickVec = { dx: 0, dy: 0 }, isTouchDevice = false, pointerLockGraceUntil = 0;
+let pendingMouseX = 0, pendingMouseY = 0, lastRawPointerMs = 0, tryingUnadjustedLock = false;
 
 function detectTouchControls() {
   const isIPad = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -2124,36 +2182,88 @@ function updateLockHint() {
   pcLockHint.classList.toggle('hidden', !(gameScreen.classList.contains('active') && !isTouchDevice && document.pointerLockElement !== gameCanvas && !modalOpen));
 }
 function requestGamePointerLock() {
-  try { const res = gameCanvas.requestPointerLock({ unadjustedMovement: true }); if (res && typeof res.catch === 'function') res.catch(() => { try { gameCanvas.requestPointerLock(); } catch (e) {} }); }
-  catch (e) { try { gameCanvas.requestPointerLock?.(); } catch (err) {} }
+  try {
+    tryingUnadjustedLock = true;
+    const res = gameCanvas.requestPointerLock({ unadjustedMovement: true });
+    if (res && typeof res.catch === 'function') {
+      res.catch(() => {
+        tryingUnadjustedLock = false;
+        try { gameCanvas.requestPointerLock(); } catch (e) {}
+      });
+    }
+  } catch (e) {
+    tryingUnadjustedLock = false;
+    try { gameCanvas.requestPointerLock?.(); } catch (err) {}
+  }
 }
 
 gameCanvas.addEventListener('click', () => { const modalOpen = !endOverlay.classList.contains('hidden') || !settingsOverlay.classList.contains('hidden'); if (!isTouchDevice && gameScreen.classList.contains('active') && !modalOpen) requestGamePointerLock(); });
 gameCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('mousedown', (e) => { const modalOpen = !endOverlay.classList.contains('hidden') || !settingsOverlay.classList.contains('hidden'); if (e.button === 2 && gameScreen.classList.contains('active') && !modalOpen) sendPrimarySkillOrItem(); });
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === gameCanvas) pointerLockGraceUntil = performance.now() + 90; updateLockHint(); });
-window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; joystickVec = { dx: 0, dy: 0 }; });
+document.addEventListener('pointerlockchange', () => {
+  tryingUnadjustedLock = false;
+  pendingMouseX = 0; pendingMouseY = 0;
+  if (document.pointerLockElement === gameCanvas) pointerLockGraceUntil = performance.now() + 45;
+  updateLockHint();
+});
+document.addEventListener('pointerlockerror', () => {
+  if (tryingUnadjustedLock) {
+    tryingUnadjustedLock = false;
+    try { gameCanvas.requestPointerLock(); } catch (e) {}
+  }
+});
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; joystickVec = { dx: 0, dy: 0 }; pendingMouseX = 0; pendingMouseY = 0; });
+
+// Gom tín hiệu chuột trực tiếp ở độ trễ thấp (ưu tiên pointerrawupdate trên Chrome/Edge HTTPS, tự dự phòng mousemove trên Firefox/Safari)
+// Không còn loại bỏ cú xoay chuột nhanh (trước đây |mx| > 220 bị vứt bỏ khiến cảm giác chuột bị delay/khựng)
+function queueMouseDelta(mx, my) {
+  if (!mx && !my) return;
+  // Chỉ lọc spike lỗi warp của Chromium (>750px trong 1 gói đơn lẻ), giữ nguyên mọi cú vẩy chuột nhanh thực tế
+  if (Math.abs(mx) > 750 || Math.abs(my) > 750) return;
+  pendingMouseX += Math.max(-360, Math.min(360, mx));
+  pendingMouseY += Math.max(-360, Math.min(360, my));
+}
+
+function applyPendingMouseLook() {
+  if (pendingMouseX === 0 && pendingMouseY === 0) return;
+  const ySign = userSettings.invertY ? -1 : 1;
+  camYaw -= pendingMouseX * 0.0024 * userSettings.mouseSens;
+  camPitch = Math.max(-1.05, Math.min(1.05, camPitch - pendingMouseY * 0.0022 * userSettings.mouseSens * ySign));
+  pendingMouseX = 0;
+  pendingMouseY = 0;
+}
+
+if ('onpointerrawupdate' in window) {
+  window.addEventListener('pointerrawupdate', (e) => {
+    if (document.pointerLockElement !== gameCanvas || performance.now() < pointerLockGraceUntil) return;
+    const mx = e.movementX || 0, my = e.movementY || 0;
+    if (mx !== 0 || my !== 0) {
+      lastRawPointerMs = performance.now();
+      queueMouseDelta(mx, my);
+    }
+  });
+}
 
 window.addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement !== gameCanvas || performance.now() < pointerLockGraceUntil) return;
-  const mx = e.movementX || 0, my = e.movementY || 0;
-  if (Math.abs(mx) > 220 || Math.abs(my) > 220) return;
-  const ySign = userSettings.invertY ? -1 : 1;
-  camYaw -= Math.max(-110, Math.min(110, mx)) * 0.0024 * userSettings.mouseSens;
-  camPitch = Math.max(-1.05, Math.min(1.05, camPitch - Math.max(-110, Math.min(110, my)) * 0.0022 * userSettings.mouseSens * ySign));
+  if (document.pointerLockElement !== gameCanvas) return;
+  const nowMs = performance.now();
+  if (nowMs < pointerLockGraceUntil) return;
+  // Nếu pointerrawupdate đang hoạt động bình thường thì không tính trùng trên mousemove
+  if (lastRawPointerMs > 0 && nowMs - lastRawPointerMs < 140) return;
+  queueMouseDelta(e.movementX || 0, e.movementY || 0);
 });
 
 function buildActionSnapshot() { return { x: Math.round(localPlayer.x * 10) / 10, y: Math.round(localPlayer.y * 10) / 10, yaw: Number(camYaw.toFixed(3)), moving: localPlayer.moving, tpSeq: localPlayer.tpSeq }; }
-function sendRescue() { const s = buildActionSnapshot(); if (isHost) hostHandleRescue(myId, s); else if (hostConn && hostConn.open) hostConn.send({ type: 'rescue', ...s }); }
-function sendUseFlashlight() { const s = buildActionSnapshot(); if (isHost) hostHandleUseFlashlight(myId, s); else if (hostConn && hostConn.open) hostConn.send({ type: 'useItem', ...s }); }
-function sendUseBlaster() { const s = buildActionSnapshot(); if (isHost) hostHandleBlaster(myId, s); else if (hostConn && hostConn.open) hostConn.send({ type: 'blaster', ...s }); }
-function sendUseShadeSoul() { const s = buildActionSnapshot(); if (isHost) hostHandleShadeSoul(myId, s); else if (hostConn && hostConn.open) hostConn.send({ type: 'shadeSoul', ...s }); }
+function sendRescue() { const s = buildActionSnapshot(); if (isHost) hostHandleRescue(myId, s); else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'rescue', ...s }); }
+function sendUseFlashlight() { const s = buildActionSnapshot(); if (isHost) hostHandleUseFlashlight(myId, s); else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'useItem', ...s }); }
+function sendUseBlaster() { const s = buildActionSnapshot(); if (isHost) hostHandleBlaster(myId, s); else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'blaster', ...s }); }
+function sendUseShadeSoul() { const s = buildActionSnapshot(); if (isHost) hostHandleShadeSoul(myId, s); else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'shadeSoul', ...s }); }
 function sendUseSeekerBoost() {
   const me = renderPlayers.find(p => p.id === myId);
   if (!me || me.role !== 'seeker' || me.sansActive || me.knightActive || me.secretChar) return;
   const s = buildActionSnapshot();
   if (isHost) hostHandleSeekerBoost(myId, s);
-  else if (hostConn && hostConn.open) hostConn.send({ type: 'seekerBoost', ...s });
+  else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'seekerBoost', ...s });
 }
 function sendPrimarySkillOrItem() {
   const me = renderPlayers.find(p => p.id === myId);
@@ -2225,90 +2335,120 @@ btnMobileShade.addEventListener('click', sendUseShadeSoul);
 btnMobileBoost.addEventListener('touchstart', (e) => { e.preventDefault(); sendUseSeekerBoost(); }, { passive: false });
 btnMobileBoost.addEventListener('click', sendUseSeekerBoost);
 
+// Dirty-check helpers tránh ghi đè DOM 30 lần/giây gây giật khung hình & delay chuột
+function setElText(el, val) {
+  if (el._lastText !== val) { el._lastText = val; el.textContent = val; }
+}
+function setElHtml(el, val) {
+  if (el._lastHtml !== val) { el._lastHtml = val; el.innerHTML = val; }
+}
+function setElStyle(el, prop, val) {
+  if (el.style[prop] !== val) el.style[prop] = val;
+}
+function setElClass(el, cls, force) {
+  const b = !!force;
+  if (el.classList.contains(cls) !== b) el.classList.toggle(cls, b);
+}
+
 function updateHUD() {
   const me = renderPlayers.find(p => p.id === myId); if (!me) return;
-  hudTimer.classList.toggle('final-min', isFinalMinute);
-  hudTimer.textContent = gamePhase === 'prep' ? `CHUẨN BỊ: ${gameTimer}s` : (isFinalMinute ? `👁️ PHÚT CUỐI: ${formatClock(gameTimer)}` : `⏳ ${formatClock(gameTimer)}`);
+  setElClass(hudTimer, 'final-min', isFinalMinute);
+  setElText(hudTimer, gamePhase === 'prep' ? `CHUẨN BỊ: ${gameTimer}s` : (isFinalMinute ? `👁️ PHÚT CUỐI: ${formatClock(gameTimer)}` : `⏳ ${formatClock(gameTimer)}`));
 
   if (me.role === 'seeker' && me.blindTimer > 0) {
-    blindOverlay.style.opacity = String(me.blindTimer < 1.0 ? me.blindTimer : 1.0);
-    blindCountdown.textContent = `Không thể bắt người trong ${me.blindTimer.toFixed(1)}s`;
-  } else blindOverlay.style.opacity = '0';
+    setElStyle(blindOverlay, 'opacity', String(me.blindTimer < 1.0 ? me.blindTimer : 1.0));
+    setElText(blindCountdown, `Không thể bắt người trong ${me.blindTimer.toFixed(1)}s`);
+  } else setElStyle(blindOverlay, 'opacity', '0');
 
   const showXrayHud = (me.role === 'seeker' && isFinalMinute);
-  hudXrayBadge.classList.toggle('hidden', !showXrayHud); hudXrayBadge.classList.toggle('active-pulse', showXrayHud && xrayActive);
-  if (showXrayHud) hudXrayBadge.textContent = xrayActive ? `👁️ THẤU THỊ (${xrayCountdown}s)` : `👁️ Hồi ${xrayCountdown}s`;
+  setElClass(hudXrayBadge, 'hidden', !showXrayHud); setElClass(hudXrayBadge, 'active-pulse', showXrayHud && xrayActive);
+  if (showXrayHud) setElText(hudXrayBadge, xrayActive ? `👁️ THẤU THỊ (${xrayCountdown}s)` : `👁️ Hồi ${xrayCountdown}s`);
 
-  xrayVignette.classList.toggle('hidden', !(showXrayHud && xrayActive));
-  caughtVignette.classList.toggle('hidden', me.status !== 'jailed');
+  setElClass(xrayVignette, 'hidden', !(showXrayHud && xrayActive));
+  setElClass(caughtVignette, 'hidden', me.status !== 'jailed');
 
   const isAliveHider = (me.role === 'hider' && me.status === 'alive');
   const isHiddenChar = !!(me.sansActive || me.knightActive || me.secretChar);
   const showFlashlightHud = isAliveHider && !isHiddenChar;
-  hudItemBadge.classList.toggle('hidden', !showFlashlightHud); hudItemBadge.classList.toggle('has-item', showFlashlightHud && me.hasItem);
-  hudItemBadge.textContent = me.hasItem ? '🔦 ĐÈN (1/1)' : '🔦 Trống';
+  setElClass(hudItemBadge, 'hidden', !showFlashlightHud); setElClass(hudItemBadge, 'has-item', showFlashlightHud && me.hasItem);
+  setElText(hudItemBadge, me.hasItem ? '🔦 ĐÈN (1/1)' : '🔦 Trống');
 
   const isHiderRole = (me.role === 'hider');
   const myHearts = Math.max(0, Math.min(HIDER_MAX_HEARTS, typeof me.hearts === 'number' ? me.hearts : HIDER_MAX_HEARTS));
-  hudHearts.classList.toggle('hidden', !isHiderRole);
+  setElClass(hudHearts, 'hidden', !isHiderRole);
   if (isHiderRole) {
-    hudHearts.textContent = '❤️'.repeat(myHearts) + '🖤'.repeat(HIDER_MAX_HEARTS - myHearts);
-    hudHearts.classList.toggle('low-hearts', me.status !== 'eliminated' && myHearts === 1);
-    hudHearts.classList.toggle('no-hearts', myHearts <= 0 || me.status === 'eliminated');
+    setElText(hudHearts, '❤️'.repeat(myHearts) + '🖤'.repeat(HIDER_MAX_HEARTS - myHearts));
+    setElClass(hudHearts, 'low-hearts', me.status !== 'eliminated' && myHearts === 1);
+    setElClass(hudHearts, 'no-hearts', myHearts <= 0 || me.status === 'eliminated');
   }
 
-  if (me.role === 'seeker') { const isSansS = !!me.sansActive, isKnightS = !!me.knightActive; hudRole.textContent = me.blindTimer > 0 ? `⚡ CHÓI (${me.blindTimer.toFixed(1)}s)` : (isSansS ? '🔵 NGƯỜI BẮT' : (isKnightS ? '🟣 NGƯỜI BẮT' : '🔴 NGƯỜI BẮT')); hudRole.style.borderColor = me.blindTimer > 0 ? '#fde047' : (isSansS ? '#38bdf8' : (isKnightS ? '#a78bfa' : '#ff595e')); hudRole.style.color = me.blindTimer > 0 ? '#fef08a' : (isSansS ? '#7dd3fc' : (isKnightS ? '#e9d5ff' : '#ff8a8e')); }
-  else if (me.status === 'alive') { hudRole.textContent = me.grace ? '🛡️ MIỄN NHIỄM' : '⚪ NGƯỜI CHẠY'; hudRole.style.borderColor = me.grace ? '#38bdf8' : '#e5e7eb'; hudRole.style.color = me.grace ? '#7dd3fc' : '#ffffff'; }
-  else if (me.status === 'jailed') { hudRole.textContent = me.lockTimer > 0 ? `🔒 LỒNG (${me.lockTimer}s)` : '🆘 CỨU ĐƯỢC RỒI!'; hudRole.style.borderColor = me.lockTimer > 0 ? '#ff9f1c' : '#4ade80'; hudRole.style.color = me.lockTimer > 0 ? '#ffd166' : '#86efac'; }
-  else { hudRole.textContent = '💀 KHÁN GIẢ'; hudRole.style.borderColor = '#ff595e'; hudRole.style.color = '#fca5a5'; }
+  let roleTxt = '', roleBorder = '', roleColor = '';
+  if (me.role === 'seeker') {
+    const isSansS = !!me.sansActive, isKnightS = !!me.knightActive;
+    roleTxt = me.blindTimer > 0 ? `⚡ CHÓI (${me.blindTimer.toFixed(1)}s)` : (isSansS ? '🔵 NGƯỜI BẮT' : (isKnightS ? '🟣 NGƯỜI BẮT' : '🔴 NGƯỜI BẮT'));
+    roleBorder = me.blindTimer > 0 ? '#fde047' : (isSansS ? '#38bdf8' : (isKnightS ? '#a78bfa' : '#ff595e'));
+    roleColor = me.blindTimer > 0 ? '#fef08a' : (isSansS ? '#7dd3fc' : (isKnightS ? '#e9d5ff' : '#ff8a8e'));
+  }
+  else if (me.status === 'alive') { roleTxt = me.grace ? '🛡️ MIỄN NHIỄM' : '⚪ NGƯỜI CHẠY'; roleBorder = me.grace ? '#38bdf8' : '#e5e7eb'; roleColor = me.grace ? '#7dd3fc' : '#ffffff'; }
+  else if (me.status === 'jailed') { roleTxt = me.lockTimer > 0 ? `🔒 LỒNG (${me.lockTimer}s)` : '🆘 CỨU ĐƯỢC RỒI!'; roleBorder = me.lockTimer > 0 ? '#ff9f1c' : '#4ade80'; roleColor = me.lockTimer > 0 ? '#ffd166' : '#86efac'; }
+  else { roleTxt = '💀 KHÁN GIẢ'; roleBorder = '#ff595e'; roleColor = '#fca5a5'; }
 
-  const aliveCount = renderPlayers.filter(p => p.role === 'hider' && p.status === 'alive').length;
-  const jailedCount = renderPlayers.filter(p => p.role === 'hider' && p.status === 'jailed').length;
-  const elimCount = renderPlayers.filter(p => p.role === 'hider' && p.status === 'eliminated').length;
-  hudStats.textContent = `Sống: ${aliveCount} | Giam: ${jailedCount} | Loại: ${elimCount}`;
+  let aliveCount = 0, jailedCount = 0, elimCount = 0;
+  for (let i = 0; i < renderPlayers.length; i++) {
+    const rp = renderPlayers[i];
+    if (rp.role === 'hider') {
+      if (rp.status === 'alive') aliveCount++;
+      else if (rp.status === 'jailed') jailedCount++;
+      else elimCount++;
+    }
+  }
+  setElText(hudStats, `Sống: ${aliveCount} | Giam: ${jailedCount} | Loại: ${elimCount}`);
 
   // Hiệu ứng & đếm ngược khi bị choáng (áp dụng cho cả Người Chạy & Người Bắt)
   const isStunned = ((me.role === 'seeker' || isAliveHider) && me.stunTimer > 0);
   const isVoidStun = (me.stunSource === 'knight');
-  stunOverlay.classList.toggle('hidden', !isStunned);
-  stunOverlay.classList.toggle('void-stun', isStunned && isVoidStun);
+  setElClass(stunOverlay, 'hidden', !isStunned);
+  setElClass(stunOverlay, 'void-stun', isStunned && isVoidStun);
   if (isStunned) {
-    stunCountdown.textContent = me.role === 'seeker'
+    setElText(stunCountdown, me.role === 'seeker'
       ? `Đứng im & không thể bắt người: ${me.stunTimer.toFixed(1)}s`
-      : `Đứng im không thể di chuyển: ${me.stunTimer.toFixed(1)}s`;
-    hudRole.textContent = isVoidStun ? `🌑 BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)` : `⚡ BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)`;
-    hudRole.style.borderColor = isVoidStun ? '#a78bfa' : '#38bdf8';
-    hudRole.style.color = isVoidStun ? '#ddd6fe' : '#7dd3fc';
+      : `Đứng im không thể di chuyển: ${me.stunTimer.toFixed(1)}s`);
+    roleTxt = isVoidStun ? `🌑 BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)` : `⚡ BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)`;
+    roleBorder = isVoidStun ? '#a78bfa' : '#38bdf8';
+    roleColor = isVoidStun ? '#ddd6fe' : '#7dd3fc';
   }
+  setElText(hudRole, roleTxt);
+  setElStyle(hudRole, 'borderColor', roleBorder);
+  setElStyle(hudRole, 'color', roleColor);
 
   // Kỹ năng ẩn Gaster Blaster (Sans — dùng được ở CẢ 2 PHE: Người Bắt và Người Chạy còn sống)
   const canUseSansSkill = (!!me.sansActive && gamePhase === 'playing' && (me.role === 'seeker' || isAliveHider));
   const blasterReady = canUseSansSkill && !isStunned && ((me.blasterCd || 0) <= 0);
-  hudBlasterBadge.classList.toggle('hidden', !canUseSansSkill);
-  hudBlasterBadge.classList.toggle('ready', blasterReady);
+  setElClass(hudBlasterBadge, 'hidden', !canUseSansSkill);
+  setElClass(hudBlasterBadge, 'ready', blasterReady);
   if (canUseSansSkill) {
-    hudBlasterBadge.textContent = blasterReady ? '💀 BLASTER: SẴN SÀNG [F]' : `💀 Blaster: ${me.blasterCd}s`;
+    setElText(hudBlasterBadge, blasterReady ? '💀 BLASTER: SẴN SÀNG [F]' : `💀 Blaster: ${me.blasterCd}s`);
   }
-  btnMobileBlaster.classList.toggle('hidden', !canUseSansSkill);
-  btnMobileBlaster.classList.toggle('as-hider', me.role === 'hider');
-  btnMobileBlaster.classList.toggle('ready', blasterReady);
+  setElClass(btnMobileBlaster, 'hidden', !canUseSansSkill);
+  setElClass(btnMobileBlaster, 'as-hider', me.role === 'hider');
+  setElClass(btnMobileBlaster, 'ready', blasterReady);
   if (canUseSansSkill) {
-    btnMobileBlaster.innerHTML = blasterReady ? '💀<br>BẮN' : `💀<br>${me.blasterCd}s`;
+    setElHtml(btnMobileBlaster, blasterReady ? '💀<br>BẮN' : `💀<br>${me.blasterCd}s`);
   }
 
   // Kỹ năng ẩn Shade Soul (The Knight — dùng được ở CẢ 2 PHE: Người Bắt và Người Chạy còn sống)
   const canUseKnightSkill = (!!me.knightActive && gamePhase === 'playing' && (me.role === 'seeker' || isAliveHider));
   const shadeReady = canUseKnightSkill && !isStunned && ((me.shadeCd || 0) <= 0);
-  hudShadeBadge.classList.toggle('hidden', !canUseKnightSkill);
-  hudShadeBadge.classList.toggle('ready', shadeReady);
+  setElClass(hudShadeBadge, 'hidden', !canUseKnightSkill);
+  setElClass(hudShadeBadge, 'ready', shadeReady);
   if (canUseKnightSkill) {
-    hudShadeBadge.textContent = shadeReady ? '🌑 SHADE SOUL: SẴN SÀNG [F]' : `🌑 Shade Soul: ${me.shadeCd}s`;
+    setElText(hudShadeBadge, shadeReady ? '🌑 SHADE SOUL: SẴN SÀNG [F]' : `🌑 Shade Soul: ${me.shadeCd}s`);
   }
-  btnMobileShade.classList.toggle('hidden', !canUseKnightSkill);
-  btnMobileShade.classList.toggle('as-hider', me.role === 'hider');
-  btnMobileShade.classList.toggle('ready', shadeReady);
+  setElClass(btnMobileShade, 'hidden', !canUseKnightSkill);
+  setElClass(btnMobileShade, 'as-hider', me.role === 'hider');
+  setElClass(btnMobileShade, 'ready', shadeReady);
   if (canUseKnightSkill) {
-    btnMobileShade.innerHTML = shadeReady ? '🌑<br>SOUL' : `🌑<br>${me.shadeCd}s`;
+    setElHtml(btnMobileShade, shadeReady ? '🌑<br>SOUL' : `🌑<br>${me.shadeCd}s`);
   }
 
   // Kỹ năng Tăng Tốc của Người Tìm (chỉ dành cho Người Tìm thường; nhân vật ẩn chỉ dùng kỹ năng cá nhân)
@@ -2318,39 +2458,39 @@ function updateHUD() {
   const boostReady = (hasBoostSkill && !isStunned && !isBoosting && ((me.boostCd || 0) <= 0));
   const showBoostBadge = hasBoostSkill || (isSeekerPlaying && isFinalMinute);
 
-  boostVignette.classList.toggle('hidden', !isBoosting);
-  hudBoostBadge.classList.toggle('hidden', !showBoostBadge);
-  hudBoostBadge.classList.toggle('ready', boostReady);
-  hudBoostBadge.classList.toggle('active-boost', isBoosting);
-  hudBoostBadge.classList.toggle('final-speed', isSeekerPlaying && isFinalMinute);
+  setElClass(boostVignette, 'hidden', !isBoosting);
+  setElClass(hudBoostBadge, 'hidden', !showBoostBadge);
+  setElClass(hudBoostBadge, 'ready', boostReady);
+  setElClass(hudBoostBadge, 'active-boost', isBoosting);
+  setElClass(hudBoostBadge, 'final-speed', isSeekerPlaying && isFinalMinute);
   if (showBoostBadge) {
-    if (isFinalMinute) hudBoostBadge.textContent = '🔥 TỐC ĐỘ PHÚT CUỐI';
-    else if (isBoosting) hudBoostBadge.textContent = `⚡ TĂNG TỐC: ${me.boostTimer.toFixed(1)}s`;
-    else if (boostReady) hudBoostBadge.textContent = '⚡ TĂNG TỐC: SẴN SÀNG [SHIFT]';
-    else hudBoostBadge.textContent = `⚡ Tăng tốc: ${me.boostCd}s`;
+    if (isFinalMinute) setElText(hudBoostBadge, '🔥 TỐC ĐỘ PHÚT CUỐI');
+    else if (isBoosting) setElText(hudBoostBadge, `⚡ TĂNG TỐC: ${me.boostTimer.toFixed(1)}s`);
+    else if (boostReady) setElText(hudBoostBadge, '⚡ TĂNG TỐC: SẴN SÀNG [SHIFT]');
+    else setElText(hudBoostBadge, `⚡ Tăng tốc: ${me.boostCd}s`);
   }
 
-  btnMobileBoost.classList.toggle('hidden', !hasBoostSkill);
-  btnMobileBoost.classList.toggle('with-secret', false);
-  btnMobileBoost.classList.toggle('ready', boostReady);
-  btnMobileBoost.classList.toggle('active-boost', isBoosting);
+  setElClass(btnMobileBoost, 'hidden', !hasBoostSkill);
+  setElClass(btnMobileBoost, 'with-secret', false);
+  setElClass(btnMobileBoost, 'ready', boostReady);
+  setElClass(btnMobileBoost, 'active-boost', isBoosting);
   if (hasBoostSkill) {
-    if (isBoosting) btnMobileBoost.innerHTML = `⚡<br>${me.boostTimer.toFixed(1)}s`;
-    else if (boostReady) btnMobileBoost.innerHTML = '⚡<br>TĂNG';
-    else btnMobileBoost.innerHTML = `⚡<br>${me.boostCd}s`;
+    if (isBoosting) setElHtml(btnMobileBoost, `⚡<br>${me.boostTimer.toFixed(1)}s`);
+    else if (boostReady) setElHtml(btnMobileBoost, '⚡<br>TĂNG');
+    else setElHtml(btnMobileBoost, `⚡<br>${me.boostCd}s`);
   }
 
   const curX = localPlayer.initialized ? localPlayer.x : me.x, curY = localPlayer.initialized ? localPlayer.y : me.y;
-  btnMobileRescue.classList.toggle('hidden', !isAliveHider);
-  btnMobileFlash.classList.toggle('hidden', !(showFlashlightHud && me.hasItem));
+  setElClass(btnMobileRescue, 'hidden', !isAliveHider);
+  setElClass(btnMobileFlash, 'hidden', !(showFlashlightHud && me.hasItem));
   const hasRescuable = renderPlayers.some(p => p.role === 'hider' && p.status === 'jailed' && p.lockTimer <= 0);
   const canRescue = (gamePhase === 'playing' && isAliveHider && !isStunned && isInRescueZone(curX, curY) && hasRescuable);
-  btnMobileRescue.classList.toggle('ready', canRescue);
-  rescuePrompt.classList.toggle('hidden', !(canRescue && !isTouchDevice));
-  flashPrompt.classList.toggle('hidden', !(showFlashlightHud && me.hasItem && !isTouchDevice));
-  blasterPrompt.classList.toggle('hidden', !(blasterReady && !isTouchDevice));
-  shadePrompt.classList.toggle('hidden', !(shadeReady && !isTouchDevice));
-  boostPrompt.classList.toggle('hidden', !(boostReady && !isTouchDevice));
+  setElClass(btnMobileRescue, 'ready', canRescue);
+  setElClass(rescuePrompt, 'hidden', !(canRescue && !isTouchDevice));
+  setElClass(flashPrompt, 'hidden', !(showFlashlightHud && me.hasItem && !isTouchDevice));
+  setElClass(blasterPrompt, 'hidden', !(blasterReady && !isTouchDevice));
+  setElClass(shadePrompt, 'hidden', !(shadeReady && !isTouchDevice));
+  setElClass(boostPrompt, 'hidden', !(boostReady && !isTouchDevice));
 
   // Hiển thị hiệu ứng Lucky Block hiện tại của riêng người chơi
   let luckyMode = '', luckySec = 0, luckyText = '';
@@ -2359,18 +2499,23 @@ function updateHUD() {
   else if ((me.luckyExposed || 0) > 0) { luckyMode = 'lucky-exposed'; luckySec = me.luckyExposed; luckyText = `🎲 📍 BỊ LỘ VỊ TRÍ: ${luckySec.toFixed(1)}s`; }
   else if ((me.luckyInvis || 0) > 0) { luckyMode = 'lucky-invis'; luckySec = me.luckyInvis; luckyText = `🎲 👻 TÀNG HÌNH: ${luckySec.toFixed(1)}s`; }
 
-  hudLuckyBadge.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
-  luckyVignette.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
-  if (luckyMode && gamePhase === 'playing') {
-    hudLuckyBadge.classList.remove('hidden');
-    hudLuckyBadge.classList.add(luckyMode);
-    hudLuckyBadge.textContent = luckyText;
-    luckyVignette.classList.remove('hidden');
-    luckyVignette.classList.add(luckyMode);
-  } else {
-    hudLuckyBadge.classList.add('hidden');
-    luckyVignette.classList.add('hidden');
+  const showLucky = !!(luckyMode && gamePhase === 'playing');
+  const activeLuckyKey = showLucky ? luckyMode : '';
+  if (hudLuckyBadge._luckyKey !== activeLuckyKey) {
+    hudLuckyBadge._luckyKey = activeLuckyKey;
+    hudLuckyBadge.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
+    luckyVignette.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
+    if (showLucky) {
+      hudLuckyBadge.classList.remove('hidden');
+      hudLuckyBadge.classList.add(luckyMode);
+      luckyVignette.classList.remove('hidden');
+      luckyVignette.classList.add(luckyMode);
+    } else {
+      hudLuckyBadge.classList.add('hidden');
+      luckyVignette.classList.add('hidden');
+    }
   }
+  if (showLucky) setElText(hudLuckyBadge, luckyText);
 }
 
 function drawMinimap(mePos, meObj) {
@@ -2543,7 +2688,7 @@ function resize3D() {
   const aspect = w / Math.max(1, h);
   baseCameraFov = aspect > 1.9 ? 67 : (aspect < 0.8 ? 82 : 74);
   camera.fov = baseCameraFov; camera.aspect = aspect;
-  camera.updateProjectionMatrix(); renderer.setSize(w, h, false); detectTouchControls();
+  camera.updateProjectionMatrix(); applyGraphicsQuality(); renderer.setSize(w, h, false); detectTouchControls();
 }
 window.addEventListener('resize', resize3D);
 window.addEventListener('orientationchange', () => setTimeout(resize3D, 150));
@@ -2551,6 +2696,9 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', resi
 resize3D(); updateFullscreenButtons();
 
 let lastFrameTime = performance.now();
+let lastMinimapDrawMs = 0;
+const activeItemIds = new Set();
+const activePlayerIds = new Set();
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -2580,6 +2728,10 @@ function animate(now) {
 
   if (!gameScreen.classList.contains('active')) return;
 
+  // Áp dụng toàn bộ góc xoay chuột tích lũy ngay đầu frame để độ trễ = 0 frame
+  applyPendingMouseLook();
+  if (hudDirty) { hudDirty = false; updateHUD(); }
+
   if (Math.random() < 0.025) ambientLight.intensity = 0.52 + Math.random() * 0.14;
   else ambientLight.intensity += (0.72 - ambientLight.intensity) * 0.18;
 
@@ -2591,7 +2743,7 @@ function animate(now) {
   }
   if (jailRing) jailRing.rotation.z = t * 0.8;
 
-  const activeItemIds = new Set();
+  activeItemIds.clear();
   renderItems.forEach(it => {
     activeItemIds.add(it.id);
     let mesh = groundItemMeshes[it.id];
@@ -2601,28 +2753,32 @@ function animate(now) {
   });
   for (const id in groundItemMeshes) if (!activeItemIds.has(id)) { scene.remove(groundItemMeshes[id]); delete groundItemMeshes[id]; }
 
-  // Hiển thị & xoay khối Lucky Block 3D trên bản đồ
+  // Hiển thị & xoay khối Lucky Block 3D trên bản đồ (dùng luckyBlockLight cố định -> không khựng shader)
   if (renderLuckyBlock && gamePhase === 'playing') {
     if (!luckyBlockMesh) {
       luckyBlockMesh = createLuckyBlockMesh();
       scene.add(luckyBlockMesh);
     }
     luckyBlockMesh.visible = true;
-    luckyBlockMesh.position.set(renderLuckyBlock.x * WORLD_SCALE, 0, renderLuckyBlock.y * WORLD_SCALE);
+    const lwx = renderLuckyBlock.x * WORLD_SCALE, lwz = renderLuckyBlock.y * WORLD_SCALE;
+    luckyBlockMesh.position.set(lwx, 0, lwz);
     luckyBlockMesh.userData.cube.rotation.y = t * 1.45;
     luckyBlockMesh.userData.cube.rotation.x = Math.sin(t * 1.8) * 0.14;
     luckyBlockMesh.userData.cube.position.y = 1.05 + Math.sin(t * 3.0) * 0.14;
     const rgPulse = 1 + Math.sin(t * 4.5) * 0.14;
     luckyBlockMesh.userData.glowRing.scale.set(rgPulse, rgPulse, 1);
-    luckyBlockMesh.userData.light.intensity = 1.65 + Math.sin(t * 4.5) * 0.45;
-  } else if (luckyBlockMesh) {
-    luckyBlockMesh.visible = false;
+    luckyBlockLight.position.set(lwx, 1.25, lwz);
+    luckyBlockLight.intensity = 1.65 + Math.sin(t * 4.5) * 0.45;
+  } else {
+    if (luckyBlockMesh) luckyBlockMesh.visible = false;
+    if (luckyBlockLight.intensity !== 0) { luckyBlockLight.intensity = 0; luckyBlockLight.position.set(0, -100, 0); }
   }
 
   for (let i = activeFlashBeams.length - 1; i >= 0; i--) {
     const b = activeFlashBeams[i]; b.life -= dt; const ratio = Math.max(0, b.life / b.maxLife);
-    b.mesh.material.opacity = ratio * 0.58; b.light.intensity = ratio * 3.6;
-    if (b.life <= 0) { scene.remove(b.mesh); scene.remove(b.light); b.mesh.geometry.dispose(); b.mesh.material.dispose(); activeFlashBeams.splice(i, 1); }
+    b.mesh.material.opacity = ratio * 0.58;
+    if (b.lightSlot) b.lightSlot.light.intensity = ratio * 3.6;
+    if (b.life <= 0) { scene.remove(b.mesh); releaseFxLight(b.lightSlot); b.mesh.geometry.dispose(); b.mesh.material.dispose(); activeFlashBeams.splice(i, 1); }
   }
 
   // Hoạt ảnh 3D Gaster Blaster của Sans
@@ -2645,7 +2801,10 @@ function animate(now) {
       ud.chargeGroup.scale.set(orbSc, orbSc, orbSc);
       ud.orbRing1.rotation.z += dt * 9;
       ud.orbRing2.rotation.x += dt * 11;
-      ud.light.intensity = 1.5 + p * 3.0;
+      if (b.lightSlot) {
+        b.lightSlot.light.position.set(b.baseX + fx * 1.2, b.baseY, b.baseZ + fz * 1.2);
+        b.lightSlot.light.intensity = 1.5 + p * 3.0;
+      }
     } else if (b.elapsed < b.chargeSec + b.beamSec) {
       // Giai đoạn 2: Phóng tia sáng trắng-xanh cực mạnh + giật lùi + sóng xung kích
       if (!b.beamShown) {
@@ -2672,7 +2831,7 @@ function animate(now) {
       ud.beamAura.material.opacity = 0.36 * fadeOut;
       if (ud.beamPierceGlow) ud.beamPierceGlow.material.opacity = 0.24 * fadeOut;
       ud.muzzleBurst.scale.setScalar(pulse * 1.15);
-      ud.light.intensity = 5.2 * fadeOut;
+      if (b.lightSlot) b.lightSlot.light.intensity = 5.2 * fadeOut;
 
       ud.beamRings.forEach(rm => {
         rm.position.z -= dt * 26;
@@ -2689,10 +2848,11 @@ function animate(now) {
       b.mesh.scale.set(sc, sc, sc);
       b.mesh.position.set(b.baseX, b.baseY + ep * 0.55, b.baseZ);
       ud.jawGroup.rotation.x = -0.78 * (1 - ep);
-      ud.light.intensity = Math.max(0, (1 - ep) * 2.0);
+      if (b.lightSlot) b.lightSlot.light.intensity = Math.max(0, (1 - ep) * 2.0);
       if (ep >= 1) {
         scene.remove(b.mesh);
         disposeObject3D(b.mesh);
+        releaseFxLight(b.lightSlot);
         activeBlasters3D.splice(i, 1);
       }
     }
@@ -2712,10 +2872,11 @@ function animate(now) {
     ud.darkRingMat.opacity = 0.92 * fade;
     ud.violetRingMat.opacity = 0.88 * fade;
     ud.soulWave.scale.setScalar(1 + p * 0.45);
-    ud.light.intensity = 3.6 * fade;
+    if (vb.lightSlot) vb.lightSlot.light.intensity = 3.6 * fade;
     if (p >= 1) {
       scene.remove(vb.mesh);
       disposeObject3D(vb.mesh);
+      releaseFxLight(vb.lightSlot);
       activeVoidBursts3D.splice(i, 1);
     }
   }
@@ -2735,7 +2896,8 @@ function animate(now) {
     const fadeOut = remainRatio < 0.14 ? Math.max(0.01, remainRatio / 0.14) : 1.0;
     const sc = (0.45 + (1 - Math.pow(1 - growIn, 3)) * 0.72) * fadeOut;
 
-    s.mesh.position.set(curX * WORLD_SCALE, 1.48 + Math.sin(t * 14 + i) * 0.045, curY * WORLD_SCALE);
+    const swx = curX * WORLD_SCALE, swy = 1.48 + Math.sin(t * 14 + i) * 0.045, swz = curY * WORLD_SCALE;
+    s.mesh.position.set(swx, swy, swz);
     s.mesh.scale.set(sc, sc, sc * (1.0 + (1 - growIn) * 0.35));
 
     // Uốn lượn 7 tua râu Hư Không sống động
@@ -2761,11 +2923,15 @@ function animate(now) {
     ud.rimGlowMat.opacity = 0.36 * fadeOut;
     ud.pierceBodyMat.opacity = 0.30 * fadeOut;
     ud.pierceEyeMat.opacity = 0.82 * fadeOut;
-    ud.light.intensity = 3.2 * fadeOut;
+    if (s.lightSlot) {
+      s.lightSlot.light.position.set(swx, swy, swz);
+      s.lightSlot.light.intensity = 3.2 * fadeOut;
+    }
 
     if (s.traveled >= s.range) {
       scene.remove(s.mesh);
       disposeObject3D(s.mesh);
+      releaseFxLight(s.lightSlot);
       activeShadeSouls3D.splice(i, 1);
     }
   }
@@ -2805,8 +2971,8 @@ function animate(now) {
 
     if (isHost && hostRoom && hostRoom.players[myId] && hostRoom.players[myId].tpSeq === localPlayer.tpSeq) {
       const hp = hostRoom.players[myId]; hp.x = localPlayer.x; hp.y = localPlayer.y; hp.yaw = camYaw; hp.moving = localPlayer.moving;
-    } else if (!isHost && hostConn && hostConn.open && now - lastPosSendMs >= 33) {
-      lastPosSendMs = now; hostConn.send({ type: 'pos', ...buildActionSnapshot() });
+    } else if (!isHost && guestNetSession && guestNetSession.isOpen() && now - lastPosSendMs >= 33) {
+      lastPosSendMs = now; guestNetSession.send({ type: 'pos', ...buildActionSnapshot() });
     }
   }
 
@@ -2818,13 +2984,14 @@ function animate(now) {
   fpFlashlight.visible = !!(meObj && meObj.role === 'hider' && meObj.status === 'alive' && meObj.hasItem);
   if (fpFlashlight.visible) fpFlashlight.position.y = -0.30 + (localPlayer.moving ? Math.sin(t * 12) * 0.015 : Math.sin(t * 2.2) * 0.005);
 
-  const smoothAlpha = 1 - Math.exp(-14 * dt), activeIds = new Set();
+  const smoothAlpha = 1 - Math.exp(-14 * dt);
+  activePlayerIds.clear();
   const viewerX = localPlayer.initialized ? localPlayer.x : (meObj ? meObj.x : 0);
   const viewerY = localPlayer.initialized ? localPlayer.y : (meObj ? meObj.y : 0);
   let seekerLightPos = null, seekerLightTheme = 'normal';
 
   renderPlayers.forEach(p => {
-    activeIds.add(p.id);
+    activePlayerIds.add(p.id);
     const pInvis = ((p.luckyInvis || 0) > 0 && p.status !== 'eliminated' && p.status !== 'jailed');
     if (p.id === myId) {
       if (playerMeshes[p.id]) playerMeshes[p.id].mesh.visible = false;
@@ -2887,12 +3054,10 @@ function animate(now) {
       if (entry.nameTag) {
         if (showXrayForThis) {
           entry.nameTag.visible = true; entry.nameTag.material.depthTest = false;
-          if (entry.nameTag.material.fog !== false) { entry.nameTag.material.fog = false; entry.nameTag.material.needsUpdate = true; }
           entry.nameTag.renderOrder = 1000;
         } else {
           entry.nameTag.visible = Math.hypot(sp.x - viewerX, sp.y - viewerY) < 310 && hasLineOfSight(viewerX, viewerY, sp.x, sp.y);
           entry.nameTag.material.depthTest = true;
-          if (entry.nameTag.material.fog !== true) { entry.nameTag.material.fog = true; entry.nameTag.material.needsUpdate = true; }
           entry.nameTag.renderOrder = 0;
         }
       }
@@ -2905,16 +3070,18 @@ function animate(now) {
   });
 
   if (seekerLightPos && gamePhase !== 'ended') {
-    seekerRedLight.visible = true;
     const lightHex = seekerLightTheme === 'sans' ? 0x1e9eff : (seekerLightTheme === 'knight' ? 0x8b6dff : 0xff1a24);
     seekerRedLight.color.setHex(lightHex);
     seekerRedLight.position.set(seekerLightPos.x * WORLD_SCALE, 1.85, seekerLightPos.y * WORLD_SCALE);
     const isSpecial = (seekerLightTheme !== 'normal');
     const baseInt = (meObj && meObj.role === 'seeker') ? (isSpecial ? 1.78 : 1.45) : (isSpecial ? 4.1 : 3.4);
     seekerRedLight.intensity = baseInt + Math.sin(t * 5.5) * 0.5;
-  } else seekerRedLight.visible = false;
+  } else if (seekerRedLight.intensity !== 0) {
+    seekerRedLight.intensity = 0;
+    seekerRedLight.position.set(0, -100, 0);
+  }
 
-  for (const id in playerMeshes) if (!activeIds.has(id)) { disposeNameTag(playerMeshes[id].nameTag); scene.remove(playerMeshes[id].mesh); delete playerMeshes[id]; }
+  for (const id in playerMeshes) if (!activePlayerIds.has(id)) { disposeNameTag(playerMeshes[id].nameTag); scene.remove(playerMeshes[id].mesh); delete playerMeshes[id]; }
 
   if (localPlayer.initialized && meObj) {
     const isSpec = (meObj.status === 'eliminated');
@@ -2938,7 +3105,10 @@ function animate(now) {
   }
 
   renderer.render(scene, camera);
-  drawMinimap(localPlayer.initialized ? localPlayer : null, meObj);
+  if (now - lastMinimapDrawMs >= 50) {
+    lastMinimapDrawMs = now;
+    drawMinimap(localPlayer.initialized ? localPlayer : null, meObj);
+  }
 }
 
 requestAnimationFrame(animate);

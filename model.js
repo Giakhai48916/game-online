@@ -1656,7 +1656,7 @@ function createNameTagSprite(text, colorHex = '#ffffff', scaleW = 1.48, scaleH =
 
   const tex = new THREE.CanvasTexture(c);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: tex, transparent: true, depthWrite: false, fog: true
+    map: tex, transparent: true, depthWrite: false, fog: false
   }));
   sp.scale.set(scaleW, scaleH, 1); sp.position.y = 2.48;
   return sp;
@@ -2019,10 +2019,8 @@ function createGasterBlasterMesh(beamWorldLength) {
     beamRings.push(rMesh);
   }
 
-  // Nguồn sáng xanh dương-trắng soi sáng cả hành lang Backrooms khi phóng tia
-  const light = new THREE.PointLight(0x38bdf8, 2.8, 32);
-  light.position.set(0, 0, -1.2);
-  root.add(light);
+  // Dùng nguồn sáng cố định từ pool trong game.js để không gây biên dịch lại shader giữa trận
+  const light = { intensity: 2.8 };
 
   root.userData = {
     skullGroup, jawGroup, chargeGroup, orbRing1, orbRing2,
@@ -2273,9 +2271,8 @@ function createShadeSoulMesh() {
   auraRing.position.z = 0.15;
   bodyGroup.add(auraRing);
 
-  const light = new THREE.PointLight(0x8b6dff, 3.2, 28);
-  light.position.set(0, 0, -0.4);
-  root.add(light);
+  // Dùng nguồn sáng cố định từ pool trong game.js để tránh khựng shader
+  const light = { intensity: 3.2 };
 
   root.userData = {
     bodyGroup, tendrils, particles, auraRing, light,
@@ -2314,8 +2311,8 @@ function createShadeSoulBurstMesh() {
   const soulWave = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.045, 8, 28), violetRingMat);
   grp.add(soulWave);
 
-  const light = new THREE.PointLight(0xa78bfa, 3.6, 22);
-  grp.add(light);
+  // Dùng nguồn sáng cố định từ pool trong game.js để tránh khựng shader
+  const light = { intensity: 3.6 };
 
   grp.userData = { darkRingMat, violetRingMat, soulWave, light };
   return grp;
@@ -2422,10 +2419,8 @@ function createLuckyBlockMesh() {
   glowRing.position.y = 0.05;
   grp.add(glowRing);
 
-  // Nguồn sáng vàng ấm tỏa nhẹ ngay quanh Lucky Block
-  const light = new THREE.PointLight(0xffca28, 1.8, 12);
-  light.position.y = 1.25;
-  grp.add(light);
+  // Dùng luckyBlockLight cố định trong game.js để không gây khựng shader khi khối xuất hiện
+  const light = { intensity: 1.8 };
 
   grp.userData = { cube, glowRing, light };
   return grp;

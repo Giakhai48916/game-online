@@ -1052,6 +1052,27 @@ input[type="range"] { width: 100%; accent-color: #e3c852; height: 24px; cursor: 
 .net-dot.online { color: #4ade80; text-shadow: 0 0 8px rgba(74, 222, 128, 0.8); }
 .net-dot.reconnecting { color: #facc15; text-shadow: 0 0 8px rgba(250, 204, 21, 0.85); animation: heartPulse 0.7s infinite alternate; }
 .net-dot.offline { color: #ff6b6b; text-shadow: 0 0 8px rgba(255, 107, 107, 0.8); }
+.net-mode-tag {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(74, 222, 128, 0.5);
+  background: rgba(20, 48, 28, 0.85);
+  color: #86efac;
+  text-transform: uppercase;
+}
+.net-mode-tag.relay {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(12, 36, 54, 0.85);
+  color: #7dd3fc;
+}
+.net-mode-tag.reconnecting {
+  border-color: rgba(250, 204, 21, 0.65);
+  background: rgba(56, 42, 8, 0.88);
+  color: #fde047;
+}
 
 /* Hiệu ứng 4 chế độ của Lucky Block */
 #lucky-vignette {
