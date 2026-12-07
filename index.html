@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#121007" />
   <title>THE BACKROOMS 3D: Sinh Tồn 20 Người & Tủ Trang Phục</title>
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="style.css?v=18" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
 </head>
@@ -153,6 +153,9 @@
     <div id="xray-vignette" class="hidden"></div>
     <div id="boost-vignette" class="hidden"></div>
     <div id="lucky-vignette" class="hidden"></div>
+    <div id="blackout-vignette" class="hidden"></div>
+    <div id="cloak-vignette" class="hidden"></div>
+    <div id="mystery-vignette" class="hidden"></div>
 
     <div id="blind-overlay">
       <div class="blind-text">⚡ BỊ CHÓI ĐÈN PIN! ⚡</div>
@@ -183,18 +186,26 @@
         <div class="hud-box hidden" id="hud-blaster-badge">💀 BLASTER</div>
         <div class="hud-box hidden" id="hud-shade-badge">🌑 SHADE SOUL</div>
         <div class="hud-box hidden" id="hud-lucky-badge">🎲 LUCKY</div>
+        <div class="hud-box hidden" id="hud-event-badge">⚡ SỰ KIỆN</div>
+        <div class="hud-box hidden" id="hud-cloak-badge">👻 TÀNG HÌNH [R]</div>
       </div>
     </div>
 
     <div id="minimap-wrap" title="Minimap xoay theo hướng nhìn">
       <canvas id="minimap-canvas" width="140" height="140"></canvas>
+      <div id="minimap-offline" class="hidden">
+        <span class="mm-off-icon">📡</span>
+        <span class="mm-off-txt">MẤT TÍN HIỆU</span>
+      </div>
     </div>
-    <div id="pc-lock-hint" class="hidden">Click màn hình để xoay 360° (WASD đi &bull; Shift: Tăng Tốc &bull; F / Chuột phải: Kỹ năng / Đèn &bull; E: Cứu &bull; ESC mở chuột)</div>
+    <div id="pc-lock-hint" class="hidden">Click màn hình để xoay 360° (WASD đi &bull; Shift: Tăng Tốc &bull; F / Chuột phải: Kỹ năng / Đèn &bull; R: Tàng Hình &bull; E: Cứu / Sửa &bull; ESC mở chuột)</div>
     <div id="mobile-swipe-tip" class="hidden">👆 Vuốt màn hình bên phải để xoay góc nhìn 360°</div>
     <div id="toast-container"></div>
 
     <div id="action-prompts">
       <div id="rescue-prompt" class="prompt-pill hidden">Nhấn SPACE / E để CỨU!</div>
+      <div id="interact-prompt" class="prompt-pill hidden">🔧 Nhấn E / SPACE để SỬA!</div>
+      <div id="cloak-prompt" class="prompt-pill hidden">👻 Nhấn R để TÀNG HÌNH BẤT TỬ (10s)!</div>
       <div id="flash-prompt" class="prompt-pill hidden">🔦 Nhấn F / Chuột Phải chiếu ĐÈN PIN!</div>
       <div id="blaster-prompt" class="prompt-pill hidden">💀 Nhấn F / Chuột Phải bắn ĐẦU XƯƠNG!</div>
       <div id="shade-prompt" class="prompt-pill hidden">🌑 Nhấn F / Chuột Phải phóng SHADE SOUL!</div>
@@ -209,6 +220,8 @@
       </div>
       <button id="btn-mobile-flash" type="button" class="hidden">🔦<br>ĐÈN</button>
       <button id="btn-mobile-rescue" type="button">CỨU</button>
+      <button id="btn-mobile-interact" type="button" class="hidden">🔧<br>SỬA</button>
+      <button id="btn-mobile-cloak" type="button" class="hidden">👻<br>TÀNG</button>
       <button id="btn-mobile-blaster" type="button" class="hidden">💀<br>BẮN</button>
       <button id="btn-mobile-shade" type="button" class="hidden">🌑<br>SOUL</button>
       <button id="btn-mobile-boost" type="button" class="hidden">⚡<br>TĂNG</button>
@@ -280,9 +293,9 @@
     </div>
   </div>
 
-  <script src="config.js?v=17"></script>
-  <script src="net.js?v=17"></script>
-  <script src="model.js?v=17"></script>
-  <script src="game.js?v=17"></script>
+  <script src="config.js?v=18"></script>
+  <script src="net.js?v=18"></script>
+  <script src="model.js?v=18"></script>
+  <script src="game.js?v=18"></script>
 </body>
 </html>

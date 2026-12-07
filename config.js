@@ -32,6 +32,22 @@ const SHADE_SOUL_RANGE = 1280;
 const SHADE_SOUL_SPEED = 780;
 const SHADE_SOUL_HIT_RADIUS = 56;
 
+// Hệ thống sự kiện ngẫu nhiên (mỗi 60s sau khi sự kiện trước kết thúc)
+const EVENT_INTERVAL_SEC = 60;
+const EVENT_PROB_BLACKOUT = 0.40;       // 40% Cúp điện
+const EVENT_PROB_SIGNAL_LOSS = 0.40;    // 40% Mất tín hiệu
+const EVENT_PROB_MYSTERY_DOOR = 0.20;   // 20% Cánh cửa bí ẩn
+const MYSTERY_DOOR_WAIT_SEC = 45;       // Thời gian cửa mở chờ người bước vào nếu chưa ai vào
+const MYSTERY_ROOM_TIME_LIMIT = 30;     // Ở quá 30s trong phòng bí ẩn sẽ mất 1 tim & bị đá ra
+const CLOAK_SKILL_DURATION = 10;        // Kỹ năng chủ động Tàng hình + Bất tử kéo dài 10s
+const EVENT_INTERACT_DIST = 78;         // Khoảng cách tương tác sửa máy / mở cửa
+
+// Tọa độ không gian tách biệt của Hành Lang Phán Xét (Undertale Judgement Hall)
+const MYSTERY_ORIGIN_X = 20000;
+const MYSTERY_START_Y = 20000;
+const MYSTERY_END_Y = 19360;            // Dài 640 game units (= 40m 3D)
+const MYSTERY_HALF_W = 84;              // Nửa chiều rộng có thể đi lại (~10.5m)
+
 
 
 const MAX_PLAYERS = 20;
@@ -43,7 +59,7 @@ const PLAYER_RADIUS = 15;
 const PREP_DURATION = 15;
 const FINAL_MINUTE_SEC = 60;
 const XRAY_CYCLE_SEC = XRAY_ON_SEC + XRAY_OFF_SEC;
-const GAME_VERSION = 17;
+const GAME_VERSION = 18;
 const ROOM_PREFIX = 'br35-';
 
 const SKINS = [

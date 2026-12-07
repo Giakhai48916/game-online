@@ -52,6 +52,9 @@
         if (p.hasItem) c.hi = 1;
         if (p.grace) c.gr = 1;
         if (p.moving) c.mv = 1;
+        if (p.inMysteryRoom) c.mr = 1;
+        if (p.hasCloakSkill) c.hc = 1;
+        if (p.cloakTimer) c.ct = p.cloakTimer;
         return c;
       })
     };
@@ -60,6 +63,7 @@
     if (pkt.xrayCountdown) out.xc = pkt.xrayCountdown;
     if (pkt.items && pkt.items.length) out.it = pkt.items;
     if (pkt.luckyBlock) out.lb = pkt.luckyBlock;
+    if (pkt.activeEvent) out.ev = pkt.activeEvent;
     if (typeof pkt._s === 'number') out._s = pkt._s;
     return out;
   }
@@ -77,6 +81,7 @@
       xrayCountdown: raw.xc || 0,
       items: raw.it || [],
       luckyBlock: raw.lb || null,
+      activeEvent: raw.ev || null,
       players: (raw.pl || []).map(c => ({
         id: c.i,
         name: c.n,
@@ -106,7 +111,10 @@
         luckyInvis: c.li || 0,
         hasItem: !!c.hi,
         grace: !!c.gr,
-        moving: !!c.mv
+        moving: !!c.mv,
+        inMysteryRoom: !!c.mr,
+        hasCloakSkill: !!c.hc,
+        cloakTimer: c.ct || 0
       }))
     };
   }
@@ -474,6 +482,7 @@
     let relSeq = 0;
     let lastRelayBcastMs = 0;
     const guests = {}; // peerId -> guestRecord
+    const rejectedGids = {}; // gid -> timestamp (prevents delayed multi-broker duplicate hello creating a ghost player)
     const brokers = [];
     let backupPeer = null;
     let backupPeerReconnectTimer = null;
@@ -722,18 +731,22 @@
 
       if (env.k === 'hello') {
         const joinInfo = env.p || {};
+        if (rejectedGids[gid] && (Date.now() - rejectedGids[gid] < 25000)) {
+          return;
+        }
         if (guests[gid]) {
           // Duplicate in-flight hello from another broker during parallel connect:
           // NEVER overwrite guests[gid].brokerIdx with a discarded broker!
           if (guests[gid].brokerIdx === brokerIdx) {
             guests[gid].lastSeenMs = Date.now();
-            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 17 } });
+            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 18 } });
             if (cb.onGuestResync) cb.onGuestResync(gid);
           }
           return;
         }
         const check = cb.validateJoin ? cb.validateJoin(joinInfo) : { ok: true };
         if (!check || !check.ok) {
+          rejectedGids[gid] = Date.now();
           const b = brokers[brokerIdx];
           if (b && b.connected) {
             b.publish(base + '/c/' + gid, JSON.stringify({
@@ -757,7 +770,7 @@
         publishToGuestBroker(g, {
           hs: hostSessionId,
           k: 'welcome',
-          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 17 }
+          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 18 }
         });
         updateHostBadge();
         cb.onGuestJoined && cb.onGuestJoined(gid, joinInfo);

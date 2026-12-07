@@ -2425,3 +2425,800 @@ function createLuckyBlockMesh() {
   grp.userData = { cube, glowRing, light };
   return grp;
 }
+
+
+// =========================================================================
+// SỰ KIỆN NGẪU NHIÊN: MÁY PHÁT ĐIỆN, MÁY PHÁT TÍN HIỆU, CÁNH CỬA BÍ ẨN
+// VÀ HÀNH LANG PHÁN XÉT 3D (UNDERTALE JUDGEMENT HALL / FINAL CORRIDOR)
+// (Không tạo PointLight động trong các model để giữ 0 lần biên dịch lại shader!)
+// =========================================================================
+
+function createHazardStripeTexture() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#eab308'; g.fillRect(0, 0, 128, 64);
+  g.fillStyle = '#18181b';
+  for (let x = -64; x < 192; x += 32) {
+    g.beginPath();
+    g.moveTo(x, 64); g.lineTo(x + 16, 64); g.lineTo(x + 48, 0); g.lineTo(x + 32, 0);
+    g.closePath(); g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+const hazardStripeTex = createHazardStripeTexture();
+
+function createGeneratorPanelTexture() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 192;
+  const g = c.getContext('2d');
+  g.fillStyle = '#181c22'; g.fillRect(0, 0, 256, 192);
+  g.strokeStyle = '#64748b'; g.lineWidth = 5; g.strokeRect(6, 6, 244, 180);
+  // Đồng hồ đo điện áp đỏ cảnh báo
+  g.fillStyle = '#090d14'; g.beginPath(); g.arc(68, 72, 38, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#f59e0b'; g.lineWidth = 4; g.stroke();
+  g.strokeStyle = '#ef4444'; g.lineWidth = 4;
+  g.beginPath(); g.moveTo(68, 72); g.lineTo(44, 92); g.stroke();
+  // Biểu tượng tia sét cảnh báo
+  g.fillStyle = '#facc15';
+  g.beginPath();
+  g.moveTo(186, 30); g.lineTo(156, 86); g.lineTo(180, 86);
+  g.lineTo(164, 134); g.lineTo(212, 72); g.lineTo(186, 72);
+  g.closePath(); g.fill();
+  // Thanh báo lỗi POWER OFF
+  g.fillStyle = '#7f1d1d'; g.fillRect(22, 136, 212, 34);
+  g.fillStyle = '#fca5a5'; g.font = 'bold 20px Segoe UI'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('POWER OUTAGE', 128, 153);
+  return new THREE.CanvasTexture(c);
+}
+const generatorPanelTex = createGeneratorPanelTexture();
+
+function createPowerGeneratorMesh() {
+  const grp = new THREE.Group();
+  const steelDark = new THREE.MeshStandardMaterial({ color: 0x262b33, roughness: 0.55, metalness: 0.65 });
+  const bodyYellow = new THREE.MeshStandardMaterial({ color: 0xd99b18, roughness: 0.45, metalness: 0.35 });
+  const hazardMat = new THREE.MeshStandardMaterial({ map: hazardStripeTex, roughness: 0.5, metalness: 0.2 });
+  const copperMat = new THREE.MeshStandardMaterial({ color: 0xb86b35, roughness: 0.35, metalness: 0.72 });
+  const panelMat = new THREE.MeshBasicMaterial({ map: generatorPanelTex, fog: false });
+
+  // Đế khung thép + sọc cảnh báo
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.24, 1.18), hazardMat);
+  base.position.y = 0.12; grp.add(base);
+
+  // Thân máy phát điện công nghiệp
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.96, 0.96), bodyYellow);
+  body.position.y = 0.72; grp.add(body);
+
+  // Nắp thép trên & các khe tản nhiệt
+  const topCap = new THREE.Mesh(new THREE.BoxGeometry(1.60, 0.14, 1.04), steelDark);
+  topCap.position.y = 1.25; grp.add(topCap);
+  for (let i = -2; i <= 2; i++) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.55, 1.01), steelDark);
+    fin.position.set(i * 0.24, 0.74, 0); grp.add(fin);
+  }
+
+  // Hai ống xả & cuộn đồng
+  [-0.42, 0.42].forEach(ox => {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.56, 10), steelDark);
+    pipe.position.set(ox, 1.56, -0.22); grp.add(pipe);
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, 8, 16), copperMat);
+    coil.position.set(ox, 0.76, 0.50); grp.add(coil);
+  });
+
+  // Bảng điều khiển phát sáng nhẹ (nhìn thấy trong bóng tối cúp điện)
+  const frontPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.56), panelMat);
+  frontPanel.position.set(0, 0.76, 0.49); grp.add(frontPanel);
+  const backPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.56), panelMat);
+  backPanel.position.set(0, 0.76, -0.49); backPanel.rotation.y = Math.PI; grp.add(backPanel);
+
+  // Đèn báo hiệu đỏ-vàng xoay trên đỉnh (fog: false để hắt sáng xuyên sương mù khi tới gần)
+  const beaconBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.14, 12), steelDark);
+  beaconBase.position.set(0, 1.38, 0.16); grp.add(beaconBase);
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff3b30, fog: false });
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), beaconMat);
+  beacon.position.set(0, 1.54, 0.16); grp.add(beacon);
+
+  const beaconHaloMat = new THREE.MeshBasicMaterial({
+    color: 0xff8c1a, transparent: true, opacity: 0.48, fog: false,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  const beaconHalo = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), beaconHaloMat);
+  beaconHalo.position.set(0, 1.54, 0.16); grp.add(beaconHalo);
+
+  // Vòng sáng vàng cam dưới sàn
+  const floorRingMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b, transparent: true, opacity: 0.85, side: THREE.DoubleSide,
+    fog: false, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const floorRing = new THREE.Mesh(new THREE.RingGeometry(1.05, 1.36, 28), floorRingMat);
+  floorRing.rotation.x = -Math.PI / 2; floorRing.position.y = 0.04; grp.add(floorRing);
+
+  const sign = createNameTagSprite('⚡ MÁY PHÁT ĐIỆN [E]', '#fde047', 2.25, 0.50);
+  sign.position.set(0, 2.38, 0); grp.add(sign);
+
+  grp.userData = { beacon, beaconMat, beaconHalo, floorRing };
+  return grp;
+}
+
+function createSignalTowerMesh() {
+  const grp = new THREE.Group();
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.72 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.3, metalness: 0.5, emissive: 0x0369a1, emissiveIntensity: 0.55 });
+  const dishMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.45, side: THREE.DoubleSide });
+
+  // Đế lục giác + thân trạm phát sóng
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.85, 0.24, 6), frameMat);
+  base.position.y = 0.12; grp.add(base);
+
+  const cabinet = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.96, 0.74), frameMat);
+  cabinet.position.y = 0.72; grp.add(cabinet);
+
+  // Màn hình sóng nhiễu xanh cyan
+  const screenMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, fog: false });
+  const screen1 = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.36), screenMat);
+  screen1.position.set(0, 0.86, 0.38); grp.add(screen1);
+  const screen2 = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.36), screenMat);
+  screen2.position.set(0, 0.86, -0.38); screen2.rotation.y = Math.PI; grp.add(screen2);
+
+  // Cột ăng-ten cao vươn lên
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.10, 1.85, 10), frameMat);
+  mast.position.y = 2.02; grp.add(mast);
+
+  // Cụm chảo parabol xoay
+  const dishGroup = new THREE.Group();
+  dishGroup.position.set(0, 2.38, 0);
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), dishMat);
+  dish.rotation.x = Math.PI * 0.65;
+  dishGroup.add(dish);
+  const feedRod = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.42, 8), accentMat);
+  feedRod.position.set(0, 0.08, 0.22); feedRod.rotation.x = Math.PI * 0.35;
+  dishGroup.add(feedRod);
+  const feedTip = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, fog: false }));
+  feedTip.position.set(0, 0.15, 0.38);
+  dishGroup.add(feedTip);
+  grp.add(dishGroup);
+
+  // Đỉnh chớp xanh cyan nổi bật
+  const tipOrbMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, fog: false });
+  const tipOrb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), tipOrbMat);
+  tipOrb.position.set(0, 2.98, 0); grp.add(tipOrb);
+
+  // 2 vòng sóng phát tín hiệu lan tỏa
+  const waveMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8, transparent: true, opacity: 0.72, side: THREE.DoubleSide,
+    fog: false, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const waveRing1 = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.54, 24), waveMat);
+  waveRing1.rotation.x = -Math.PI / 2; waveRing1.position.y = 2.98; grp.add(waveRing1);
+  const waveRing2 = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.54, 24), waveMat.clone());
+  waveRing2.rotation.x = -Math.PI / 2; waveRing2.position.y = 2.98; grp.add(waveRing2);
+
+  // Vòng sáng xanh dưới sàn
+  const floorRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.95, 1.25, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8, transparent: true, opacity: 0.82, side: THREE.DoubleSide,
+      fog: false, depthWrite: false, blending: THREE.AdditiveBlending
+    })
+  );
+  floorRing.rotation.x = -Math.PI / 2; floorRing.position.y = 0.04; grp.add(floorRing);
+
+  const sign = createNameTagSprite('📡 MÁY PHÁT TÍN HIỆU [E]', '#7dd3fc', 2.45, 0.50);
+  sign.position.set(0, 3.35, 0); grp.add(sign);
+
+  grp.userData = { dishGroup, tipOrb, tipOrbMat, waveRing1, waveRing2, floorRing };
+  return grp;
+}
+
+// =========================================================================
+// BIỂU TƯỢNG DELTA RUNE 3D (UNDERTALE) & CÁNH CỬA BÍ ẨN TRONG MÊ CUNG
+// =========================================================================
+function buildDeltaRune3D(scale = 1, emissiveHex = 0xf59e0b) {
+  const grp = new THREE.Group();
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15, roughness: 0.25, metalness: 0.42,
+    emissive: emissiveHex, emissiveIntensity: 0.42
+  });
+  const outlineMat = new THREE.MeshBasicMaterial({ color: 0x6b3a07 });
+
+  // Quả cầu trung tâm
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 18, 14), goldMat);
+  orb.scale.set(1, 1, 0.42);
+  grp.add(orb);
+  const orbRim = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.025, 8, 24), outlineMat);
+  grp.add(orbRim);
+
+  // Đôi cánh xòe hai bên (giống ảnh Undertale Judgement Hall)
+  [-1, 1].forEach(side => {
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(0, -0.10);
+    wingShape.quadraticCurveTo(0.28, -0.22, 0.72, -0.02);
+    wingShape.quadraticCurveTo(0.88, 0.14, 0.80, 0.36);
+    wingShape.quadraticCurveTo(0.56, 0.40, 0.30, 0.24);
+    wingShape.quadraticCurveTo(0.14, 0.18, 0, 0.12);
+    wingShape.closePath();
+
+    const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
+      depth: 0.14, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.03, bevelSegments: 2
+    });
+    wingGeo.translate(0, 0, -0.07);
+    const wing = new THREE.Mesh(wingGeo, goldMat);
+    wing.position.set(side * 0.36, 0.06, 0);
+    wing.scale.x = side;
+    grp.add(wing);
+  });
+
+  // 3 tam giác bên dưới (2 tam giác hướng lên, 1 tam giác chính giữa hướng xuống)
+  const triDefs = [
+    { x: -0.40, y: -0.58, inv: false },
+    { x: 0.0,   y: -0.58, inv: true  },
+    { x: 0.40,  y: -0.58, inv: false }
+  ];
+  triDefs.forEach(td => {
+    const s = new THREE.Shape();
+    if (!td.inv) {
+      s.moveTo(0, 0.22); s.lineTo(-0.20, -0.16); s.lineTo(0.20, -0.16); s.closePath();
+    } else {
+      s.moveTo(-0.20, 0.18); s.lineTo(0.20, 0.18); s.lineTo(0, -0.20); s.closePath();
+    }
+    const geo = new THREE.ExtrudeGeometry(s, {
+      depth: 0.12, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.02, bevelSegments: 2
+    });
+    geo.translate(0, 0, -0.06);
+    const tri = new THREE.Mesh(geo, goldMat);
+    tri.position.set(td.x, td.y, 0);
+    grp.add(tri);
+  });
+
+  grp.scale.setScalar(scale);
+  return grp;
+}
+
+function createMysteryDoorMesh() {
+  const grp = new THREE.Group();
+  const archGold = new THREE.MeshStandardMaterial({ color: 0xd98a16, roughness: 0.38, metalness: 0.35, emissive: 0x5c3004, emissiveIntensity: 0.35 });
+  const darkTrim = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.6 });
+  const purpleDrape = new THREE.MeshStandardMaterial({ color: 0x8b5cf6, roughness: 0.65, emissive: 0x3b176e, emissiveIntensity: 0.32 });
+  const pearlMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, fog: false });
+
+  // Bệ đá vàng
+  const step = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.16, 0.85), archGold);
+  step.position.y = 0.08; grp.add(step);
+
+  // Hai trụ khung cửa
+  [-0.82, 0.82].forEach(px => {
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.20, 2.6, 12), archGold);
+    col.position.set(px, 1.38, 0); grp.add(col);
+    const baseRing = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.14, 12), darkTrim);
+    baseRing.position.set(px, 0.20, 0); grp.add(baseRing);
+    // Rèm tím hoàng gia rủ 2 bên
+    const curtain = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.14, 2.25, 10), purpleDrape);
+    curtain.position.set(px * 0.78, 1.28, 0.14); grp.add(curtain);
+    const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), pearlMat);
+    clasp.position.set(px * 0.78, 2.48, 0.18); grp.add(clasp);
+  });
+
+  // Thanh vòm trên & rèm võng tím
+  const archTop = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.15, 10, 20, Math.PI), archGold);
+  archTop.position.set(0, 2.65, 0); grp.add(archTop);
+  const swag = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.11, 8, 16, Math.PI), purpleDrape);
+  swag.rotation.z = Math.PI; swag.position.set(0, 2.52, 0.16); swag.scale.set(1, 0.45, 0.7); grp.add(swag);
+
+  // Lõi cổng ánh sáng vàng ấm (mời gọi bước vào Hành Lang Phán Xét)
+  const portalShape = new THREE.Shape();
+  portalShape.moveTo(-0.68, 0);
+  portalShape.lineTo(-0.68, 2.50);
+  portalShape.absarc(0, 2.50, 0.68, Math.PI, 0, true);
+  portalShape.lineTo(0.68, 0);
+  portalShape.closePath();
+  const portalMat = new THREE.MeshBasicMaterial({
+    color: 0xfff3b0, transparent: true, opacity: 0.90, side: THREE.DoubleSide, fog: false
+  });
+  const portalPane = new THREE.Mesh(new THREE.ShapeGeometry(portalShape, 18), portalMat);
+  portalPane.position.set(0, 0.15, 0); grp.add(portalPane);
+
+  const auraMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b, transparent: true, opacity: 0.35, side: THREE.DoubleSide,
+    fog: false, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const portalAura = new THREE.Mesh(new THREE.ShapeGeometry(portalShape, 18), auraMat);
+  portalAura.scale.set(1.16, 1.06, 1); portalAura.position.set(0, 0.12, 0.03); grp.add(portalAura);
+
+  // Biểu tượng Delta Rune vàng trên đỉnh vòm cửa
+  const crest = buildDeltaRune3D(0.42, 0xd97706);
+  crest.position.set(0, 3.12, 0.16); grp.add(crest);
+
+  // Vòng sáng vàng tím dưới chân cửa
+  const floorRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.05, 1.42, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0xfde047, transparent: true, opacity: 0.85, side: THREE.DoubleSide,
+      fog: false, depthWrite: false, blending: THREE.AdditiveBlending
+    })
+  );
+  floorRing.rotation.x = -Math.PI / 2; floorRing.position.y = 0.04; grp.add(floorRing);
+
+  const sign = createNameTagSprite('🚪 CÁNH CỬA BÍ ẨN [E]', '#fde047', 2.35, 0.50);
+  sign.position.set(0, 3.85, 0); grp.add(sign);
+
+  grp.userData = { portalMat, auraMat, floorRing, crest };
+  return grp;
+}
+
+// =========================================================================
+// HÀNH LANG PHÁN XÉT 3D — UNDERTALE JUDGEMENT HALL / FINAL CORRIDOR
+// Dựng theo đúng 3 ảnh mẫu: sàn gạch caro vàng-cam có viền lồng, hàng cột vàng
+// đồ sộ, cửa sổ kính màu vòm nhọn mang ấn Delta Rune, tia nắng xiên, bụi vàng,
+// rèm tím hoàng gia đính cúc trắng & cửa Phán Xét rực sáng cuối hành lang!
+// =========================================================================
+
+function createJudgementFloorTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+  const g = c.getContext('2d');
+  const half = 256;
+  const tiles = [
+    { x: 0,    y: 0,    bg: '#ebb338', inner: '#f3ca55', border: '#cf821b' },
+    { x: half, y: 0,    bg: '#c85c16', inner: '#b34b10', border: '#e39633' },
+    { x: 0,    y: half, bg: '#c85c16', inner: '#b34b10', border: '#e39633' },
+    { x: half, y: half, bg: '#ebb338', inner: '#f3ca55', border: '#cf821b' }
+  ];
+  tiles.forEach(t => {
+    g.fillStyle = t.bg; g.fillRect(t.x, t.y, half, half);
+    // Viền ngoài tinh tế ngăn từng viên gạch (giống ảnh 2)
+    g.strokeStyle = 'rgba(138, 62, 12, 0.55)'; g.lineWidth = 6;
+    g.strokeRect(t.x + 3, t.y + 3, half - 6, half - 6);
+    // Ô vuông lồng bên trong sắc nét (đặc trưng sàn Judgement Hall ảnh 1 & 2)
+    g.fillStyle = t.inner; g.fillRect(t.x + 26, t.y + 26, half - 52, half - 52);
+    g.strokeStyle = t.border; g.lineWidth = 7;
+    g.strokeRect(t.x + 26, t.y + 26, half - 52, half - 52);
+    // Ánh bóng nhẹ của đá cẩm thạch vàng
+    const sheen = g.createLinearGradient(t.x, t.y, t.x + half, t.y + half);
+    sheen.addColorStop(0, 'rgba(255, 250, 210, 0.16)');
+    sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
+    sheen.addColorStop(1, 'rgba(120, 48, 8, 0.10)');
+    g.fillStyle = sheen; g.fillRect(t.x, t.y, half, half);
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3.5, 13.5);
+  return tex;
+}
+
+function createJudgementWallTexture() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 512;
+  const g = c.getContext('2d');
+  // Tường vàng hoàng hôn có độ chuyển ấm sâu sang trần nâu cam (không chói lóa)
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#9e530e');
+  grad.addColorStop(0.20, '#c88d1e');
+  grad.addColorStop(0.58, '#dfb236');
+  grad.addColorStop(0.90, '#c99322');
+  grad.addColorStop(1, '#9c6212');
+  g.fillStyle = grad; g.fillRect(0, 0, 256, 512);
+  // Đường chỉ đá mờ tinh tế
+  g.strokeStyle = 'rgba(130, 74, 10, 0.12)'; g.lineWidth = 2;
+  for (let y = 64; y < 512; y += 64) {
+    g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(8, 1);
+  return tex;
+}
+
+function createJudgementWindowTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 768;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 512, 768);
+
+  // Vẽ khung cắt vòm gothic nhọn (giống ảnh 1 & ảnh 3)
+  g.save();
+  g.beginPath();
+  g.moveTo(34, 748);
+  g.lineTo(34, 330);
+  g.quadraticCurveTo(34, 110, 256, 22);
+  g.quadraticCurveTo(478, 110, 478, 330);
+  g.lineTo(478, 748);
+  g.closePath();
+  g.clip();
+
+  // Ánh sáng mặt trời vàng kem rực rỡ phía sau kính màu
+  const bg = g.createRadialGradient(256, 260, 40, 256, 360, 480);
+  bg.addColorStop(0, '#fffff2');
+  bg.addColorStop(0.45, '#fff6c2');
+  bg.addColorStop(0.82, '#ffe57f');
+  bg.addColorStop(1, '#f7c948');
+  g.fillStyle = bg; g.fillRect(0, 0, 512, 768);
+
+  // Lưới khung chì chia ô kính màu
+  g.strokeStyle = '#c49022'; g.lineWidth = 8;
+  for (let x = 110; x <= 402; x += 73) {
+    g.beginPath(); g.moveTo(x, 20); g.lineTo(x, 750); g.stroke();
+  }
+  for (let y = 130; y <= 720; y += 84) {
+    g.beginPath(); g.moveTo(30, y); g.lineTo(482, y); g.stroke();
+  }
+
+  // Ấn Delta Rune bằng kính màu vàng đậm nổi bật giữa ô cửa (y hệt ảnh 1!)
+  g.fillStyle = '#f2be22';
+  g.strokeStyle = '#92540c';
+  g.lineWidth = 7;
+
+  // Quả cầu trung tâm
+  g.beginPath(); g.arc(256, 290, 54, 0, Math.PI * 2); g.fill(); g.stroke();
+
+  // Đôi cánh kính màu
+  [-1, 1].forEach(s => {
+    g.beginPath();
+    g.moveTo(256 + s * 64, 272);
+    g.quadraticCurveTo(256 + s * 135, 225, 256 + s * 188, 250);
+    g.quadraticCurveTo(256 + s * 194, 305, 256 + s * 145, 326);
+    g.quadraticCurveTo(256 + s * 98, 336, 256 + s * 64, 314);
+    g.closePath(); g.fill(); g.stroke();
+  });
+
+  // 3 tam giác bên dưới
+  const drawTri = (cx, cy, inv) => {
+    g.beginPath();
+    if (!inv) { g.moveTo(cx, cy - 38); g.lineTo(cx - 36, cy + 32); g.lineTo(cx + 36, cy + 32); }
+    else { g.moveTo(cx - 36, cy - 30); g.lineTo(cx + 36, cy - 30); g.lineTo(cx, cy + 38); }
+    g.closePath(); g.fill(); g.stroke();
+  };
+  drawTri(178, 435, false);
+  drawTri(256, 435, true);
+  drawTri(334, 435, false);
+
+  g.restore();
+
+  // Đường viền khung vòm nâu vàng đậm ôm ngoài cửa sổ
+  g.strokeStyle = '#b47412'; g.lineWidth = 18;
+  g.beginPath();
+  g.moveTo(34, 748);
+  g.lineTo(34, 330);
+  g.quadraticCurveTo(34, 110, 256, 22);
+  g.quadraticCurveTo(478, 110, 478, 330);
+  g.lineTo(478, 748);
+  g.closePath(); g.stroke();
+
+  return new THREE.CanvasTexture(c);
+}
+
+function createSunbeamTexture() {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 512;
+  const g = c.getContext('2d');
+  const vGrad = g.createLinearGradient(0, 0, 0, 512);
+  vGrad.addColorStop(0, 'rgba(255, 248, 196, 0.42)');
+  vGrad.addColorStop(0.45, 'rgba(255, 224, 128, 0.24)');
+  vGrad.addColorStop(0.85, 'rgba(255, 196, 78, 0.08)');
+  vGrad.addColorStop(1, 'rgba(255, 180, 50, 0.0)');
+  g.fillStyle = vGrad; g.fillRect(0, 0, 256, 512);
+
+  // Làm mềm hai biên ngang của dải nắng để không bị cạnh cứng
+  g.globalCompositeOperation = 'destination-in';
+  const hGrad = g.createLinearGradient(0, 0, 256, 0);
+  hGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  hGrad.addColorStop(0.22, 'rgba(0,0,0,1)');
+  hGrad.addColorStop(0.78, 'rgba(0,0,0,1)');
+  hGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = hGrad; g.fillRect(0, 0, 256, 512);
+  return new THREE.CanvasTexture(c);
+}
+
+function createGoldDustTexture() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, 'rgba(255, 254, 232, 1)');
+  grad.addColorStop(0.35, 'rgba(254, 226, 118, 0.78)');
+  grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+function buildJudgementHall3D() {
+  const root = new THREE.Group();
+  const originWX = MYSTERY_ORIGIN_X * WORLD_SCALE; // 1250
+  const startWZ = MYSTERY_START_Y * WORLD_SCALE;   // 1250
+  const endWZ = MYSTERY_END_Y * WORLD_SCALE;       // 1210
+  const hallLen = (startWZ - endWZ) + 6.0;         // 46m tổng chiều dài
+  const centerWZ = (startWZ + 3.0 + endWZ - 3.0) / 2;
+  const hallW = 12.2;
+  const hallH = 8.4;
+
+  const floorTex = createJudgementFloorTexture();
+  const wallTex = createJudgementWallTexture();
+  const winTex = createJudgementWindowTexture();
+  const beamTex = createSunbeamTexture();
+  const dustTex = createGoldDustTexture();
+
+  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.45, metalness: 0.08 });
+  const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.80, metalness: 0.02 });
+  const ceilMat = new THREE.MeshStandardMaterial({ color: 0x6b2506, roughness: 0.88 });
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0xb8620a, roughness: 0.50, metalness: 0.08 });
+  const pillarBaseMat = new THREE.MeshStandardMaterial({ color: 0x8a4406, roughness: 0.58 });
+  const darkRimMat = new THREE.MeshStandardMaterial({ color: 0x3b1402, roughness: 0.72 });
+  const archRibMat = new THREE.MeshStandardMaterial({ color: 0x7c2d08, roughness: 0.68 });
+  const winMat = new THREE.MeshBasicMaterial({ map: winTex, transparent: true, fog: false });
+  const beamMat = new THREE.MeshBasicMaterial({
+    map: beamTex, transparent: true, opacity: 0.42, side: THREE.DoubleSide,
+    depthWrite: false, blending: THREE.AdditiveBlending, fog: false
+  });
+
+  // 1. Sàn gạch caro vàng-cam có viền lồng
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(hallW, hallLen), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(originWX, 0, centerWZ);
+  root.add(floor);
+
+  // 2. Trần nâu cam hoàng hôn cao vút
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(hallW, hallLen), ceilMat);
+  ceil.rotation.x = Math.PI / 2;
+  ceil.position.set(originWX, hallH, centerWZ);
+  root.add(ceil);
+
+  // 3. Tường trái, tường phải + len chân tường tối màu (giống ảnh 3)
+  [-1, 1].forEach(side => {
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(hallLen, hallH), wallMat);
+    wall.position.set(originWX + side * (hallW / 2), hallH / 2, centerWZ);
+    wall.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+    root.add(wall);
+
+    const baseboard = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.28, hallLen), darkRimMat);
+    baseboard.position.set(originWX + side * (hallW / 2 - 0.09), 0.14, centerWZ);
+    root.add(baseboard);
+
+    const cornice = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, hallLen), archRibMat);
+    cornice.position.set(originWX + side * (hallW / 2 - 0.16), hallH - 0.17, centerWZ);
+    root.add(cornice);
+  });
+
+  // 4. Tường sau (lối vào sau lưng người chơi) + khung vòm + Delta Rune nhỏ (giống ảnh 1)
+  const backZ = startWZ + 3.0;
+  const backWall = new THREE.Mesh(new THREE.PlaneGeometry(hallW, hallH), wallMat);
+  backWall.position.set(originWX, hallH / 2, backZ);
+  backWall.rotation.y = Math.PI;
+  root.add(backWall);
+  const backArch = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.18, 8, 20, Math.PI), pillarMat);
+  backArch.position.set(originWX, 3.0, backZ - 0.08); root.add(backArch);
+  const backVoid = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.1), new THREE.MeshBasicMaterial({ color: 0x3b1706 }));
+  backVoid.position.set(originWX, 1.55, backZ - 0.04); backVoid.rotation.y = Math.PI; root.add(backVoid);
+  const backCrest = buildDeltaRune3D(0.42, 0xb45309);
+  backCrest.position.set(originWX, 4.95, backZ - 0.12); backCrest.rotation.y = Math.PI; root.add(backCrest);
+
+  // 5. Hàng cột vàng cổ điển 2 bên + Vòm trần liên kết + Cửa sổ kính màu Delta Rune + Tia nắng xiên
+  const pillarColliders = []; // Lưu theo game units để va chạm chính xác
+  const sunbeams = [];
+  const pillarCount = 6;
+  const zFirst = startWZ - 2.6;
+  const zStep = 6.2;
+
+  for (let i = 0; i < pillarCount; i++) {
+    const pz = zFirst - i * zStep;
+
+    // Dầm vòm trần ngang nối kín giữa 2 đầu cột (liền mạch, không lộ chân vòm thừa)
+    const ceilingBeam = new THREE.Mesh(new THREE.BoxGeometry(hallW - 0.2, 0.56, 0.78), archRibMat);
+    ceilingBeam.position.set(originWX, hallH - 0.28, pz);
+    root.add(ceilingBeam);
+    const ceilingArch = new THREE.Mesh(new THREE.TorusGeometry(3.85, 0.24, 8, 22, Math.PI), archRibMat);
+    ceilingArch.position.set(originWX, hallH - 1.35, pz);
+    ceilingArch.scale.set(1, 0.34, 1);
+    root.add(ceilingArch);
+
+    [-1, 1].forEach(side => {
+      const px = originWX + side * 3.85;
+      const pGrp = new THREE.Group();
+      pGrp.position.set(px, 0, pz);
+
+      // Đế cột bậc thang có viền tối sắc nét (giống ảnh 1 & 2)
+      const rimBot = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.84, 0.12, 20), darkRimMat);
+      rimBot.position.y = 0.06; pGrp.add(rimBot);
+      const step1 = new THREE.Mesh(new THREE.CylinderGeometry(0.70, 0.77, 0.24, 20), pillarBaseMat);
+      step1.position.y = 0.24; pGrp.add(step1);
+      const rimMid = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 0.10, 20), darkRimMat);
+      rimMid.position.y = 0.40; pGrp.add(rimMid);
+      const step2 = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.61, 0.18, 20), pillarBaseMat);
+      step2.position.y = 0.54; pGrp.add(step2);
+
+      // Thân cột tròn sừng sững
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.51, hallH - 1.65, 22), pillarMat);
+      shaft.position.y = 0.63 + (hallH - 1.65) / 2; pGrp.add(shaft);
+
+      // Đầu cột loe cổ điển nối trần
+      const capRing = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.48, 0.36, 20), pillarBaseMat);
+      capRing.position.y = hallH - 0.86; pGrp.add(capRing);
+      const capTop = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.52, 1.42), archRibMat);
+      capTop.position.y = hallH - 0.42; pGrp.add(capTop);
+
+      root.add(pGrp);
+      pillarColliders.push({ x: px / WORLD_SCALE, y: pz / WORLD_SCALE, r: 0.72 / WORLD_SCALE });
+    });
+
+    // Cửa sổ kính màu Delta Rune nằm giữa từng cặp cột trên CẢ 2 tường
+    const wzWin = pz - zStep * 0.5;
+    if (wzWin > endWZ - 0.5) {
+      [-1, 1].forEach(side => {
+        const wx = originWX + side * (hallW / 2 - 0.06);
+        const winMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 5.2), winMat);
+        winMesh.position.set(wx, 4.15, wzWin);
+        winMesh.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+        root.add(winMesh);
+
+        // Bệ cửa sổ nhô nhẹ tạo chiều sâu 3D
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 3.6), pillarBaseMat);
+        sill.position.set(originWX + side * (hallW / 2 - 0.18), 1.52, wzWin);
+        root.add(sill);
+      });
+
+      // Tia nắng vàng xiên chéo rực rỡ từ cửa sổ trái đổ xuống nền gạch caro (giống ảnh 2 & 3!)
+      const beamPlane = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 9.2), beamMat);
+      beamPlane.position.set(originWX - 2.55, 3.25, wzWin);
+      beamPlane.rotation.set(0, 0, 0.72);
+      root.add(beamPlane);
+
+      const beamPlaneDepth = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 9.0), beamMat);
+      beamPlaneDepth.position.set(originWX - 2.55, 3.25, wzWin);
+      beamPlaneDepth.rotation.set(0, 0.34, 0.72);
+      root.add(beamPlaneDepth);
+      sunbeams.push(beamPlane, beamPlaneDepth);
+
+      // Vệt nắng vàng mềm hắt lên nền gạch caro
+      const floorPatch = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.4, 3.4),
+        new THREE.MeshBasicMaterial({
+          color: 0xfff0a0, transparent: true, opacity: 0.18,
+          depthWrite: false, blending: THREE.AdditiveBlending, fog: false
+        })
+      );
+      floorPatch.rotation.x = -Math.PI / 2;
+      floorPatch.position.set(originWX - 0.4, 0.018, wzWin);
+      root.add(floorPatch);
+    }
+  }
+
+  // 6. TƯỜNG CUỐI HÀNH LANG: RÈM TÍM HOÀNG GIA + CÚC TRẮNG + DELTA RUNE 3D + CỬA PHÁN XÉT RỰC SÁNG!
+  const farZ = endWZ - 2.4;
+  const farWall = new THREE.Mesh(new THREE.PlaneGeometry(hallW, hallH), wallMat);
+  farWall.position.set(originWX, hallH / 2, farZ);
+  root.add(farWall);
+
+  // Quầng hào quang hoàng hôn dịu ấm cuối hành lang (giữ rõ nét rèm tím & Delta Rune)
+  const sunsetGlow = new THREE.Mesh(
+    new THREE.CircleGeometry(4.8, 32),
+    new THREE.MeshBasicMaterial({
+      map: dustTex, color: 0xf59e0b, transparent: true, opacity: 0.24,
+      depthWrite: false, blending: THREE.AdditiveBlending, fog: false
+    })
+  );
+  sunsetGlow.position.set(originWX, 3.6, farZ + 0.06);
+  root.add(sunsetGlow);
+
+  // Rèm nhung tím hoàng gia 2 bên + rèm võng trên + 2 cúc tròn trắng ngọc (chuẩn ảnh 1 góc phải trên!)
+  const purpleVelvet = new THREE.MeshStandardMaterial({ color: 0x6b46d9, roughness: 0.56, metalness: 0.04, emissive: 0x2a1466, emissiveIntensity: 0.35 });
+  const purpleDark = new THREE.MeshStandardMaterial({ color: 0x45269e, roughness: 0.70, emissive: 0x190945, emissiveIntensity: 0.28 });
+  const pearlClaspMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.20, emissive: 0xe2e8f0, emissiveIntensity: 0.25 });
+
+  [-2.85, 2.85].forEach(cx => {
+    for (let fold = -1; fold <= 1; fold++) {
+      const drape = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.30, 6.45, 12),
+        fold === 0 ? purpleVelvet : purpleDark
+      );
+      drape.position.set(originWX + cx + fold * 0.25, 3.22, farZ + 0.48 + (fold === 0 ? 0.08 : 0));
+      root.add(drape);
+    }
+    const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.42, 18, 14), pearlClaspMat);
+    clasp.scale.set(1, 1, 0.65);
+    clasp.position.set(originWX + cx, 6.48, farZ + 0.64);
+    root.add(clasp);
+    const claspOutline = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.038, 8, 22), darkRimMat);
+    claspOutline.position.set(originWX + cx, 6.48, farZ + 0.64);
+    root.add(claspOutline);
+  });
+
+  // Tấm rèm tím rủ võng nối giữa 2 cúc trắng
+  const swagShape = new THREE.Shape();
+  swagShape.moveTo(-2.85, 0.35);
+  swagShape.quadraticCurveTo(0, -0.45, 2.85, 0.35);
+  swagShape.lineTo(2.85, -0.35);
+  swagShape.quadraticCurveTo(0, -1.55, -2.85, -0.35);
+  swagShape.closePath();
+  const swagGeo = new THREE.ExtrudeGeometry(swagShape, {
+    depth: 0.18, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.04, bevelSegments: 2
+  });
+  const swagMesh = new THREE.Mesh(swagGeo, purpleVelvet);
+  swagMesh.position.set(originWX, 6.28, farZ + 0.44);
+  root.add(swagMesh);
+
+  // Ấn Delta Rune 3D mạ vàng nổi bật, hoàn toàn không bị che khuất phía trên cửa Phán Xét (chuẩn ảnh 1)
+  const grandDeltaRune = buildDeltaRune3D(1.06, 0xb45309);
+  grandDeltaRune.position.set(originWX, 4.92, farZ + 0.36);
+  root.add(grandDeltaRune);
+
+  // Cửa vòm Phán Xét rực sáng ngay chính giữa cuối hành lang (không bị Z-fighting với khung)
+  const endPortalShape = new THREE.Shape();
+  endPortalShape.moveTo(-1.18, 0);
+  endPortalShape.lineTo(-1.18, 2.25);
+  endPortalShape.quadraticCurveTo(-1.18, 3.15, 0, 3.52);
+  endPortalShape.quadraticCurveTo(1.18, 3.15, 1.18, 2.25);
+  endPortalShape.lineTo(1.18, 0);
+  endPortalShape.closePath();
+
+  const endFrameGeo = new THREE.ExtrudeGeometry(endPortalShape, {
+    depth: 0.20, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.08, bevelSegments: 2
+  });
+  const endFrame = new THREE.Mesh(endFrameGeo, pillarBaseMat);
+  endFrame.scale.set(1.15, 1.05, 1);
+  endFrame.position.set(originWX, 0, farZ + 0.04);
+  root.add(endFrame);
+
+  const endPortalMat = new THREE.MeshBasicMaterial({
+    color: 0xfff7c2, transparent: true, opacity: 0.96, fog: false
+  });
+  const endPortal = new THREE.Mesh(new THREE.ShapeGeometry(endPortalShape, 20), endPortalMat);
+  endPortal.position.set(originWX, 0.02, farZ + 0.38);
+  root.add(endPortal);
+
+  const endPortalGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b, transparent: true, opacity: 0.28,
+    depthWrite: false, blending: THREE.AdditiveBlending, fog: false
+  });
+  const endPortalGlow = new THREE.Mesh(new THREE.ShapeGeometry(endPortalShape, 20), endPortalGlowMat);
+  endPortalGlow.scale.set(1.18, 1.06, 1);
+  endPortalGlow.position.set(originWX, 0.0, farZ + 0.43);
+  root.add(endPortalGlow);
+
+  // Vòng sáng vàng chỉ điểm đứng mở cửa ngay trước ngưỡng cửa Phán Xét
+  const endFloorRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.15, 1.52, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0xfde047, transparent: true, opacity: 0.80, side: THREE.DoubleSide,
+      depthWrite: false, blending: THREE.AdditiveBlending, fog: false
+    })
+  );
+  endFloorRing.rotation.x = -Math.PI / 2;
+  endFloorRing.position.set(originWX, 0.03, endWZ);
+  root.add(endFloorRing);
+
+  const endSign = createNameTagSprite('✦ MỞ CỬA PHÁN XÉT [E] ✦', '#fef08a', 2.55, 0.48);
+  endSign.position.set(originWX, 3.55, farZ + 0.62);
+  root.add(endSign);
+
+  // 7. 140 hạt bụi vàng bay lững lờ trong tia nắng hoàng hôn
+  const dustCount = 140;
+  const dustPositions = new Float32Array(dustCount * 3);
+  const dustBase = [];
+  for (let i = 0; i < dustCount; i++) {
+    const bx = originWX + (Math.random() - 0.5) * (hallW - 1.6);
+    const by = 0.4 + Math.random() * (hallH - 1.2);
+    const bz = endWZ - 1.0 + Math.random() * (startWZ - endWZ + 2.5);
+    dustPositions[i * 3] = bx;
+    dustPositions[i * 3 + 1] = by;
+    dustPositions[i * 3 + 2] = bz;
+    dustBase.push({ bx, by, bz, phase: Math.random() * Math.PI * 2, spd: 0.35 + Math.random() * 0.55 });
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3));
+  const dustMat = new THREE.PointsMaterial({
+    map: dustTex, color: 0xfff4b0, size: 0.24, transparent: true, opacity: 0.82,
+    depthWrite: false, blending: THREE.AdditiveBlending, fog: false
+  });
+  const dustPoints = new THREE.Points(dustGeo, dustMat);
+  root.add(dustPoints);
+
+  root.userData = {
+    pillarColliders,
+    sunbeams,
+    sunsetGlow,
+    endPortalGlow,
+    endPortalGlowMat,
+    endFloorRing,
+    grandDeltaRune,
+    dustPoints,
+    dustBase,
+    minX: originWX - hallW / 2 + 0.55,
+    maxX: originWX + hallW / 2 - 0.55,
+    minZ: farZ + 0.9,
+    maxZ: backZ - 0.7
+  };
+  return root;
+}
