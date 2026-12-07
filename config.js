@@ -9,6 +9,15 @@ const SEEKER_FINAL_SPEED = 272;
 const SEEKER_BOOST_SPEED = 315;
 const SEEKER_BOOST_DURATION = 5;
 const SEEKER_BOOST_COOLDOWN = 25;
+const MULTI_SEEKER_MIN_PLAYERS = 11;    // > 10 người (11..20 người) -> 2 Người Bắt; <= 10 người -> 1 Người Bắt
+const SEEKER_INVIS_DURATION = 10;       // Kỹ năng Tàng Hình của Người Bắt: 10s
+const SEEKER_INVIS_COOLDOWN = 40;       // Hồi kỹ năng Tàng Hình: 40s
+const SEEKER_TRAP_MAX_COUNT = 5;        // Kỹ năng Đặt Bẫy: có sẵn 5 bẫy (không có hồi skill)
+const SEEKER_TRAP_STUN_SEC = 5;         // Đạp trúng bẫy: choáng 5s
+const SEEKER_TRAP_EXPOSE_SEC = 5;       // Đạp trúng bẫy: lộ vị trí 5s
+const SEEKER_TRAP_TRIGGER_RADIUS = 32;  // Bán kính kích hoạt bẫy
+const SEEKER_XRAY_DURATION = 7;         // Kỹ năng Nhìn Xuyên Thấu: 7s
+const SEEKER_XRAY_COOLDOWN = 40;        // Hồi kỹ năng Nhìn Xuyên Thấu: 40s
 const HIDER_SPEED = 206;
 const JAIL_LOCK_SECONDS = 20;
 const HIDER_MAX_HEARTS = 3;
@@ -59,7 +68,7 @@ const PLAYER_RADIUS = 15;
 const PREP_DURATION = 15;
 const FINAL_MINUTE_SEC = 60;
 const XRAY_CYCLE_SEC = XRAY_ON_SEC + XRAY_OFF_SEC;
-const GAME_VERSION = 18;
+const GAME_VERSION = 19;
 const ROOM_PREFIX = 'br35-';
 
 const SKINS = [

@@ -1345,3 +1345,261 @@ input[type="range"] { width: 100%; accent-color: #e3c852; height: 24px; cursor: 
     width: 86px; height: 86px; font-size: 0.90rem;
   }
 }
+
+/* =========================================================================
+   CHỌN KỸ NĂNG NGƯỜI BẮT (PREP PHASE) & 4 KỸ NĂNG NGƯỜI BẮT
+   ========================================================================= */
+
+#seeker-invis-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  box-shadow: inset 0 0 110px rgba(148, 163, 184, 0.72), inset 0 0 36px rgba(56, 189, 248, 0.50);
+  animation: pulseVignette 0.55s infinite alternate;
+}
+
+#stun-overlay.trap-stun {
+  box-shadow: inset 0 0 120px rgba(225, 29, 72, 0.92), inset 0 0 40px rgba(127, 29, 29, 0.88);
+  animation: trapStunPulse 0.4s infinite alternate;
+}
+@keyframes trapStunPulse {
+  from { box-shadow: inset 0 0 85px rgba(190, 18, 60, 0.80), inset 0 0 26px rgba(254, 205, 211, 0.36); }
+  to { box-shadow: inset 0 0 135px rgba(244, 63, 94, 0.96), inset 0 0 44px rgba(254, 226, 226, 0.65); }
+}
+#stun-overlay.trap-stun .stun-banner {
+  background: rgba(36, 7, 14, 0.94);
+  border-color: #fb7185;
+  box-shadow: 0 0 28px rgba(244, 63, 94, 0.92);
+}
+#stun-overlay.trap-stun .stun-title {
+  color: #ffe4e6;
+  text-shadow: 0 0 12px #f43f5e;
+}
+#stun-overlay.trap-stun .stun-sub {
+  color: #fda4af;
+}
+
+/* Các biến thể màu sắc cho HUD Badge, Prompt & Nút Mobile của 4 kỹ năng Người Bắt */
+#hud-boost-badge.skill-invis {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: #94a3b8;
+  color: #e2e8f0;
+}
+#hud-boost-badge.skill-invis.ready {
+  background: linear-gradient(135deg, #334155, #38bdf8);
+  border-color: #f8fafc;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.9);
+}
+#hud-boost-badge.skill-invis.active-boost {
+  background: linear-gradient(135deg, #e0f2fe, #64748b);
+  border-color: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 0 22px rgba(226, 232, 240, 0.98);
+}
+
+#hud-boost-badge.skill-trap {
+  background: rgba(45, 10, 18, 0.92);
+  border-color: #fb7185;
+  color: #fecdd3;
+}
+#hud-boost-badge.skill-trap.ready {
+  background: linear-gradient(135deg, #be123c, #f43f5e);
+  border-color: #ffe4e6;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(244, 63, 94, 0.92);
+}
+
+#hud-boost-badge.skill-xray {
+  background: rgba(42, 10, 26, 0.92);
+  border-color: #f43f5e;
+  color: #fecdd3;
+}
+#hud-boost-badge.skill-xray.ready {
+  background: linear-gradient(135deg, #9f1239, #e11d48);
+  border-color: #fda4af;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(225, 29, 72, 0.95);
+}
+#hud-boost-badge.skill-xray.active-boost {
+  background: linear-gradient(135deg, #ff2a3c, #fb7185);
+  border-color: #ffffff;
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(255, 42, 60, 1);
+}
+
+#boost-prompt.skill-invis {
+  background: linear-gradient(135deg, #1e293b, #0284c7);
+  border-color: #e0f2fe;
+  color: #ffffff;
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.9);
+}
+#boost-prompt.skill-trap {
+  background: linear-gradient(135deg, #9f1239, #f43f5e);
+  border-color: #ffe4e6;
+  color: #ffffff;
+  box-shadow: 0 0 20px rgba(244, 63, 94, 0.95);
+}
+#boost-prompt.skill-xray {
+  background: linear-gradient(135deg, #881337, #e11d48);
+  border-color: #fecdd3;
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(225, 29, 72, 0.98);
+}
+
+#btn-mobile-boost.skill-invis {
+  border-color: #e0f2fe;
+  background: radial-gradient(circle, #38bdf8 0%, #1e293b 72%, #0f172a 100%);
+  color: #ffffff;
+}
+#btn-mobile-boost.skill-trap {
+  border-color: #ffe4e6;
+  background: radial-gradient(circle, #fb7185 0%, #be123c 72%, #4c0519 100%);
+  color: #ffffff;
+}
+#btn-mobile-boost.skill-xray {
+  border-color: #fecdd3;
+  background: radial-gradient(circle, #ff4d6d 0%, #9f1239 72%, #3b0716 100%);
+  color: #ffffff;
+}
+
+/* Bảng chọn 4 kỹ năng cho Người Bắt lúc chuẩn bị (Prep Phase) */
+#seeker-skill-picker {
+  position: fixed;
+  left: 50%;
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 22;
+  width: min(94vw, 720px);
+  background: linear-gradient(180deg, rgba(24, 14, 14, 0.94), rgba(14, 10, 10, 0.96));
+  border: 2px solid #ff595e;
+  border-radius: 14px;
+  padding: 10px 12px 12px;
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.8), 0 0 24px rgba(255, 71, 87, 0.42);
+  pointer-events: auto;
+}
+
+.ssp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+.ssp-title {
+  font-size: 0.9rem;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: #ff8a8e;
+  text-shadow: 0 0 10px rgba(255, 71, 87, 0.6);
+}
+.ssp-sub {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #fde047;
+}
+
+.ssp-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.ssp-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 3px;
+  padding: 9px 7px 8px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(255, 138, 142, 0.32);
+  background: rgba(34, 22, 22, 0.9);
+  color: #f8fafc;
+  cursor: pointer;
+  transition: transform 0.1s, border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+.ssp-card:hover {
+  border-color: #fde047;
+  background: rgba(54, 32, 24, 0.95);
+  transform: translateY(-2px);
+}
+.ssp-card:active {
+  transform: scale(0.96);
+}
+.ssp-card.selected {
+  border-color: #fef08a;
+  background: linear-gradient(155deg, rgba(185, 28, 28, 0.88), rgba(180, 83, 9, 0.85));
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.8), inset 0 0 12px rgba(254, 240, 138, 0.28);
+}
+.ssp-card.selected::after {
+  content: '✓ ĐÃ CHỌN';
+  margin-top: 3px;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fef08a;
+  color: #171005;
+}
+
+.ssp-key {
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  font-size: 0.64rem;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #fde047;
+}
+.ssp-icon {
+  font-size: 1.45rem;
+  line-height: 1.1;
+}
+.ssp-name {
+  font-size: 0.80rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+.ssp-desc {
+  font-size: 0.66rem;
+  line-height: 1.25;
+  color: #e2d8b8;
+}
+
+@media (max-width: 640px) {
+  #seeker-skill-picker {
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    padding: 8px;
+  }
+  .ssp-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+  .ssp-card { padding: 7px 6px; }
+  .ssp-icon { font-size: 1.2rem; }
+  .ssp-name { font-size: 0.74rem; }
+  .ssp-desc { font-size: 0.62rem; }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  #seeker-skill-picker {
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    padding: 6px 8px;
+    width: min(92vw, 660px);
+  }
+  .ssp-header { margin-bottom: 5px; }
+  .ssp-title { font-size: 0.76rem; }
+  .ssp-sub { font-size: 0.66rem; }
+  .ssp-card { padding: 5px 5px; gap: 2px; }
+  .ssp-icon { font-size: 1.1rem; }
+  .ssp-name { font-size: 0.70rem; }
+  .ssp-desc { font-size: 0.58rem; }
+}

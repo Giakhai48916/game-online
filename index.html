@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#121007" />
   <title>THE BACKROOMS 3D: Sinh Tồn 20 Người & Tủ Trang Phục</title>
-  <link rel="stylesheet" href="style.css?v=18" />
+  <link rel="stylesheet" href="style.css?v=19" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
 </head>
@@ -152,6 +152,7 @@
     <div id="caught-vignette" class="hidden"></div>
     <div id="xray-vignette" class="hidden"></div>
     <div id="boost-vignette" class="hidden"></div>
+    <div id="seeker-invis-vignette" class="hidden"></div>
     <div id="lucky-vignette" class="hidden"></div>
     <div id="blackout-vignette" class="hidden"></div>
     <div id="cloak-vignette" class="hidden"></div>
@@ -164,7 +165,7 @@
 
     <div id="stun-overlay" class="hidden">
       <div class="stun-banner">
-        <div class="stun-title">⚡ BỊ CHOÁNG! ⚡</div>
+        <div class="stun-title" id="stun-title">⚡ BỊ CHOÁNG! ⚡</div>
         <div class="stun-sub" id="stun-countdown">Đứng im không thể di chuyển: 5.0s</div>
       </div>
     </div>
@@ -198,9 +199,43 @@
         <span class="mm-off-txt">MẤT TÍN HIỆU</span>
       </div>
     </div>
-    <div id="pc-lock-hint" class="hidden">Click màn hình để xoay 360° (WASD đi &bull; Shift: Tăng Tốc &bull; F / Chuột phải: Kỹ năng / Đèn &bull; R: Tàng Hình &bull; E: Cứu / Sửa &bull; ESC mở chuột)</div>
+    <div id="pc-lock-hint" class="hidden">Click màn hình để xoay 360° (WASD đi &bull; Shift: Kỹ năng Người Bắt &bull; F / Chuột phải: Kỹ năng / Đèn &bull; R: Tàng Hình &bull; E: Cứu / Sửa &bull; ESC mở chuột)</div>
     <div id="mobile-swipe-tip" class="hidden">👆 Vuốt màn hình bên phải để xoay góc nhìn 360°</div>
     <div id="toast-container"></div>
+
+    <!-- Bảng chọn kỹ năng Người Bắt trong giai đoạn chuẩn bị (lúc bị nhốt trong lồng) -->
+    <div id="seeker-skill-picker" class="hidden">
+      <div class="ssp-header">
+        <span class="ssp-title">🎯 CHỌN KỸ NĂNG NGƯỜI BẮT</span>
+        <span class="ssp-sub" id="ssp-countdown">Bấm chọn hoặc nhấn phím 1-4 trước khi lồng mở</span>
+      </div>
+      <div class="ssp-grid">
+        <button type="button" class="ssp-card selected" data-skill="boost">
+          <span class="ssp-key">1</span>
+          <span class="ssp-icon">⚡</span>
+          <span class="ssp-name">Chạy Nhanh</span>
+          <span class="ssp-desc">Tăng tốc 5s &bull; Hồi 25s</span>
+        </button>
+        <button type="button" class="ssp-card" data-skill="invis">
+          <span class="ssp-key">2</span>
+          <span class="ssp-icon">👻</span>
+          <span class="ssp-name">Tàng Hình</span>
+          <span class="ssp-desc">Ẩn thân 10s &bull; Hồi 40s</span>
+        </button>
+        <button type="button" class="ssp-card" data-skill="trap">
+          <span class="ssp-key">3</span>
+          <span class="ssp-icon">🪤</span>
+          <span class="ssp-name">Đặt Bẫy (&times;5)</span>
+          <span class="ssp-desc">Bẫy ẩn &bull; Choáng 5s + Lộ vị trí</span>
+        </button>
+        <button type="button" class="ssp-card" data-skill="xray">
+          <span class="ssp-key">4</span>
+          <span class="ssp-icon">👁️</span>
+          <span class="ssp-name">Xuyên Thấu</span>
+          <span class="ssp-desc">Thấy mọi người 7s &bull; Hồi 40s</span>
+        </button>
+      </div>
+    </div>
 
     <div id="action-prompts">
       <div id="rescue-prompt" class="prompt-pill hidden">Nhấn SPACE / E để CỨU!</div>
@@ -293,9 +328,9 @@
     </div>
   </div>
 
-  <script src="config.js?v=18"></script>
-  <script src="net.js?v=18"></script>
-  <script src="model.js?v=18"></script>
-  <script src="game.js?v=18"></script>
+  <script src="config.js?v=19"></script>
+  <script src="net.js?v=19"></script>
+  <script src="model.js?v=19"></script>
+  <script src="game.js?v=19"></script>
 </body>
 </html>

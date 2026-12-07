@@ -1,5 +1,5 @@
 document.getElementById('lobby-rules-text').innerHTML =
-  `<b>Luật chơi:</b> Map 35&times;35 ngẫu nhiên. Người Chạy có <b>${HIDER_MAX_HEARTS} ❤️ Trái Tim</b>: bị bắt sẽ mất <b>1 ❤️</b> và vào <b>Lồng Giam</b> khóa cứu <b>${JAIL_LOCK_SECONDS}s</b> (hết tim sẽ <b>chết ngay</b>!). Mỗi <b>${EVENT_INTERVAL_SEC}s</b> nổ ra 1 <b>Sự Kiện Ngẫu Nhiên</b> (Người Bắt miễn nhiễm &amp; không thể sửa/vào): <b>🌑 Cúp Điện (40%)</b> sửa Máy Phát Điện, <b>📡 Mất Tín Hiệu (40%)</b> sửa Máy Phát Sóng, <b>🚪 Cánh Cửa Bí Ẩn (20%)</b> mở Hành Lang Phán Xét (cơ hội nhận <b>👻 Tàng Hình Bất Tử 10s [R]</b>!). Còn <b>1 phút cuối</b>: Người Bắt tăng tốc cố định &amp; Thấu Thị nháy <b>${XRAY_ON_SEC}s/${XRAY_OFF_SEC}s</b>!`;
+  `<b>Luật chơi:</b> Map 35&times;35 ngẫu nhiên. <b>&le;10 người</b> chọn <b>1 Người Bắt</b>, <b>&gt;10 người</b> chọn <b>2 Người Bắt</b>; trong lúc bị nhốt đầu trận, Người Bắt chọn 1 trong <b>4 Kỹ Năng</b> (⚡ Chạy Nhanh · 👻 Tàng Hình · 🪤 Đặt Bẫy &times;5 · 👁️ Xuyên Thấu). Người Chạy có <b>${HIDER_MAX_HEARTS} ❤️ Trái Tim</b>: bị bắt mất <b>1 ❤️</b> &amp; vào <b>Lồng Giam</b> khóa cứu <b>${JAIL_LOCK_SECONDS}s</b>. Mỗi <b>${EVENT_INTERVAL_SEC}s</b> nổ ra 1 <b>Sự Kiện Ngẫu Nhiên</b> (Người Bắt miễn nhiễm): <b>🌑 Cúp Điện (40%)</b>, <b>📡 Mất Tín Hiệu (40%)</b>, <b>🚪 Cánh Cửa Bí Ẩn (20%)</b>. Còn <b>1 phút cuối</b>: Người Bắt tăng tốc cố định &amp; Thấu Thị nháy <b>${XRAY_ON_SEC}s/${XRAY_OFF_SEC}s</b>!`;
 
 let userSettings = { touchSens: 1.0, mouseSens: 1.0, invertY: false, lowLatency: false, bgmVol: 0.40, bgmMuted: false };
 let myCosmetics = { skin: 'white', hat: 'hutao' };
@@ -362,6 +362,60 @@ function playEventSound(kind) {
         gain.gain.exponentialRampToValueAtTime(0.001, st + 0.36);
         osc.connect(gain); gain.connect(ctx.destination);
         osc.start(st); osc.stop(st + 0.38);
+      });
+    } else if (kind === 'skillSelect') {
+      [520, 780].forEach((f, idx) => {
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = 'triangle';
+        const st = now + idx * 0.045;
+        osc.frequency.setValueAtTime(f, st);
+        gain.gain.setValueAtTime(0.005, st);
+        gain.gain.linearRampToValueAtTime(0.08, st + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.001, st + 0.14);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(st); osc.stop(st + 0.16);
+      });
+    } else if (kind === 'seekerInvis') {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(170, now + 0.42);
+      gain.gain.setValueAtTime(0.005, now);
+      gain.gain.linearRampToValueAtTime(0.11, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(now); osc.stop(now + 0.47);
+    } else if (kind === 'trapPlace') {
+      [210, 340].forEach((f, idx) => {
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = 'triangle';
+        const st = now + idx * 0.05;
+        osc.frequency.setValueAtTime(f, st);
+        gain.gain.setValueAtTime(0.09, st);
+        gain.gain.exponentialRampToValueAtTime(0.001, st + 0.12);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(st); osc.stop(st + 0.14);
+      });
+    } else if (kind === 'trapSnap') {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(860, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.24);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(now); osc.stop(now + 0.30);
+    } else if (kind === 'seekerXray') {
+      [330, 495, 740].forEach((f, idx) => {
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = 'sine';
+        const st = now + idx * 0.06;
+        osc.frequency.setValueAtTime(f, st);
+        gain.gain.setValueAtTime(0.005, st);
+        gain.gain.linearRampToValueAtTime(0.10, st + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, st + 0.34);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(st); osc.stop(st + 0.36);
       });
     }
   } catch (e) {}
@@ -919,9 +973,16 @@ scene.add(playerFlashLight);
 
 // Toàn bộ PointLight giữ visible=true cố định trong scene (chỉ chỉnh intensity=0 khi tắt)
 // để Three.js KHÔNG BAO GIỜ biên dịch lại shader giữa trận gây đứng hình / delay chuột!
-const seekerRedLight = new THREE.PointLight(0xff1a24, 0, SEEKER_LIGHT_RANGE, 1.45);
-seekerRedLight.position.set(0, -100, 0);
-scene.add(seekerRedLight);
+// Có 2 đèn cố định cho tối đa 2 Người Bắt (khi phòng > 10 người)!
+const seekerRedLights = [
+  new THREE.PointLight(0xff1a24, 0, SEEKER_LIGHT_RANGE, 1.45),
+  new THREE.PointLight(0xff1a24, 0, SEEKER_LIGHT_RANGE, 1.45)
+];
+seekerRedLights.forEach(l => { l.position.set(0, -100, 0); scene.add(l); });
+const seekerRedLight = seekerRedLights[0];
+function resetSeekerLights() {
+  seekerRedLights.forEach(l => { l.intensity = 0; l.position.set(0, -100, 0); });
+}
 
 const centerLight = new THREE.PointLight(0xffdf6b, 1.4, 24);
 centerLight.position.set((CENTER_TILE + 0.5) * 4, 3.0, (CENTER_TILE + 0.5) * 4);
@@ -1018,6 +1079,7 @@ const sharedCeilMat = new THREE.MeshStandardMaterial({ map: createCeilingTexture
 
 let worldGroup = null, cageBarsGroup = null, cageBarMat = null, jailRing = null, lampInstMat = null;
 let powerGeneratorMesh = null, signalTowerMesh = null, mysteryDoorMesh = null;
+const trapMeshes = {};
 const minimapBaseCanvas = document.createElement('canvas'); minimapBaseCanvas.width = 160; minimapBaseCanvas.height = 160;
 
 function rebuildMinimapBase(grid) {
@@ -1225,14 +1287,14 @@ function syncPlayerMesh3D(p) {
     entry.tagKey = tagKey;
     if (entry.nameTag) { entry.mesh.remove(entry.nameTag); disposeNameTag(entry.nameTag); }
     let label = `${p.name} [${hearts}❤️]`, color = hearts <= 1 ? '#fda4af' : '#ffffff';
-    const stunCol = p.stunSource === 'knight' ? '#c4b5fd' : '#38bdf8';
+    const stunCol = p.stunSource === 'knight' ? '#c4b5fd' : (p.stunSource === 'trap' ? '#fb7185' : '#38bdf8');
     if (p.role === 'seeker') {
       if (stunSec > 0) { label = `[⚡ CHOÁNG ${stunSec}s] ${p.name}`; color = stunCol; }
       else if (blindSec > 0) { label = `[⚡ CHÓI ${blindSec}s] ${p.name}`; color = '#fde047'; }
       else { label = `[BẮT] ${p.name}`; color = (secChar === 'sans' ? '#38bdf8' : (secChar === 'knight' ? '#c4b5fd' : '#ff6b6b')); }
     }
     else if (p.status === 'jailed') { label = lockSec > 0 ? `[KHÓA ${lockSec}s · ${hearts}❤️] ${p.name}` : `[CỨU! · ${hearts}❤️] ${p.name}`; color = lockSec > 0 ? '#ff9f1c' : '#4ade80'; }
-    else if (stunSec > 0) { label = `[⚡ CHOÁNG ${stunSec}s] ${p.name}`; color = stunCol; }
+    else if (stunSec > 0) { label = p.stunSource === 'trap' ? `[🪤 MẮC BẪY ${stunSec}s] ${p.name}` : `[⚡ CHOÁNG ${stunSec}s] ${p.name}`; color = stunCol; }
     else if (p.grace) { label = `[MIỄN NHIỄM · ${hearts}❤️] ${p.name}`; color = '#38bdf8'; }
     entry.nameTag = createNameTagSprite(label, color); entry.nameTag.visible = false; entry.mesh.add(entry.nameTag);
   }
@@ -1241,11 +1303,11 @@ function syncPlayerMesh3D(p) {
 }
 
 let hostNetSession = null, guestNetSession = null, isHost = false, myId = null, currentRoomCode = null;
-let hostRoom = null, hostLoopHandle = null, botCounter = 0, itemUidCounter = 0;
+let hostRoom = null, hostLoopHandle = null, botCounter = 0, itemUidCounter = 0, trapUidCounter = 0;
 
 let configuredDuration = 180, gamePhase = 'lobby', gameTimer = 0;
 let isFinalMinute = false, xrayActive = false, xrayCountdown = 0;
-let renderPlayers = [], renderItems = [], renderLuckyBlock = null, renderActiveEvent = null; const smoothPlayers = {};
+let renderPlayers = [], renderItems = [], renderLuckyBlock = null, renderActiveEvent = null, renderTraps = []; const smoothPlayers = {};
 let localPlayer = { x: 0, y: 0, tpSeq: -1, initialized: false, moving: false, wasInMysteryRoom: false };
 let lastPosSendMs = 0, swipeTipTimer = null, hudDirty = false, lastReqMapMs = 0, currentVisualMood = 'normal';
 
@@ -1284,15 +1346,39 @@ const hudLuckyBadge = document.getElementById('hud-lucky-badge');
 const hudEventBadge = document.getElementById('hud-event-badge');
 const hudCloakBadge = document.getElementById('hud-cloak-badge');
 const stunOverlay = document.getElementById('stun-overlay');
+const stunTitle = document.getElementById('stun-title');
 const stunCountdown = document.getElementById('stun-countdown');
 const caughtVignette = document.getElementById('caught-vignette');
 const xrayVignette = document.getElementById('xray-vignette');
 const boostVignette = document.getElementById('boost-vignette');
+const seekerInvisVignette = document.getElementById('seeker-invis-vignette');
 const luckyVignette = document.getElementById('lucky-vignette');
 const blackoutVignette = document.getElementById('blackout-vignette');
 const cloakVignette = document.getElementById('cloak-vignette');
 const mysteryVignette = document.getElementById('mystery-vignette');
 const minimapOffline = document.getElementById('minimap-offline');
+const seekerSkillPicker = document.getElementById('seeker-skill-picker');
+const sspCountdown = document.getElementById('ssp-countdown');
+const sspCards = Array.from(document.querySelectorAll('.ssp-card'));
+
+// Đồng bộ thông số hiển thị trên bảng chọn kỹ năng theo config.js
+sspCards.forEach(card => {
+  const sk = card.dataset.skill;
+  const descEl = card.querySelector('.ssp-desc');
+  if (descEl) {
+    if (sk === 'boost') descEl.textContent = `Tăng tốc ${SEEKER_BOOST_DURATION}s • Hồi ${SEEKER_BOOST_COOLDOWN}s`;
+    else if (sk === 'invis') descEl.textContent = `Ẩn thân ${SEEKER_INVIS_DURATION}s • Hồi ${SEEKER_INVIS_COOLDOWN}s`;
+    else if (sk === 'trap') descEl.textContent = `${SEEKER_TRAP_MAX_COUNT} bẫy ẩn • Choáng ${SEEKER_TRAP_STUN_SEC}s + Lộ vị trí`;
+    else if (sk === 'xray') descEl.textContent = `Thấy mọi người ${SEEKER_XRAY_DURATION}s • Hồi ${SEEKER_XRAY_COOLDOWN}s`;
+  }
+  const onPick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sendSelectSeekerSkill(sk);
+  };
+  card.addEventListener('touchstart', onPick, { passive: false });
+  card.addEventListener('click', onPick);
+});
 const pcLockHint = document.getElementById('pc-lock-hint');
 const mobileSwipeTip = document.getElementById('mobile-swipe-tip');
 const toastContainer = document.getElementById('toast-container');
@@ -1362,6 +1448,7 @@ function createPlayerObj(id, name, cosmetics, isBot = false) {
     yaw: 0, tpSeq: 0, role: 'hider', status: 'alive', hearts: HIDER_MAX_HEARTS, elimReason: '',
     lockTimer: 0, graceTimer: 0, blindTimer: 0, stunTimer: 0, stunSource: 'sans', blasterCooldown: 0, shadeCooldown: 0, boostTimer: 0, boostCooldown: 0, luckySpeedTimer: 0, luckyVisionTimer: 0, luckyExposedTimer: 0, luckyInvisTimer: 0, hasItem: false,
     inMysteryRoom: false, mysteryReturnPos: null, hasCloakSkill: false, cloakTimer: 0,
+    seekerSkill: 'boost', seekerInvisTimer: 0, seekerInvisCooldown: 0, seekerXrayTimer: 0, seekerXrayCooldown: 0, trapCount: SEEKER_TRAP_MAX_COUNT, trapExposedTimer: 0, _lastTrapAtMs: 0,
     input: { dx: 0, dy: 0 }, moving: false, botDir: { dx: 0, dy: 0 }, botThink: 0
   };
 }
@@ -1523,11 +1610,14 @@ function hostFinalizeMatch(endReason, seekerWonAll) {
 function hostCheckMatchEnd() {
   if (!hostRoom || hostRoom.phase !== 'playing') return;
   const players = Object.values(hostRoom.players);
-  const seeker = players.find(p => p.role === 'seeker');
+  const seekers = players.filter(p => p.role === 'seeker');
   const hiders = players.filter(p => p.role === 'hider');
-  if (!seeker) { hostFinalizeMatch('Người Bắt đã rời khỏi phòng!', false); return; }
+  if (seekers.length === 0) { hostFinalizeMatch('Tất cả Người Bắt đã rời khỏi phòng!', false); return; }
   if (hiders.length === 0) { hostFinalizeMatch('Không còn Người Chạy nào trong mê cung!', true); return; }
-  if (hiders.every(h => h.status !== 'alive')) hostFinalizeMatch(`👹 ${seeker.name} đã bắt toàn bộ Người Chạy và CHIẾN THẮNG!`, true);
+  if (hiders.every(h => h.status !== 'alive')) {
+    const seekerNames = seekers.map(s => s.name).join(' & ');
+    hostFinalizeMatch(`👹 ${seekerNames} đã bắt toàn bộ Người Chạy và CHIẾN THẮNG!`, true);
+  }
 }
 
 function hostAcceptGuestPos(playerId, msg) {
@@ -1568,20 +1658,24 @@ function hostHandleUseFlashlight(playerId, msg) {
   user.hasItem = false;
   hostBroadcast({ type: 'flashEffect', x: user.x, y: user.y, yaw: user.yaw });
 
-  const seeker = Object.values(hostRoom.players).find(p => p.role === 'seeker');
-  let hitSeeker = false;
-  if (seeker) {
+  const seekers = Object.values(hostRoom.players).filter(p => p.role === 'seeker');
+  const hitNames = [];
+  seekers.forEach(seeker => {
     const dx = seeker.x - user.x, dy = seeker.y - user.y, dist = Math.hypot(dx, dy);
     if (dist <= FLASH_RANGE) {
       const fx = -Math.sin(user.yaw), fy = -Math.cos(user.yaw);
       const dot = dist > 1 ? (dx * fx + dy * fy) / dist : 1;
       if (dot >= Math.cos(FLASH_HALF_ANGLE) && hasLineOfSight(user.x, user.y, seeker.x, seeker.y)) {
-        hitSeeker = true; seeker.blindTimer = BLIND_DURATION;
-        hostBroadcast({ type: 'toast', message: `⚡ ${user.name} chiếu ĐÈN PIN làm chói mắt ${seeker.name} trong ${BLIND_DURATION}s!`, style: 'success' });
+        seeker.blindTimer = BLIND_DURATION;
+        hitNames.push(seeker.name);
       }
     }
+  });
+  if (hitNames.length > 0) {
+    hostBroadcast({ type: 'toast', message: `⚡ ${user.name} chiếu ĐÈN PIN làm chói mắt ${hitNames.join(' & ')} trong ${BLIND_DURATION}s!`, style: 'success' });
+  } else {
+    hostSendTo(playerId, { type: 'toast', message: '🔦 Đã chiếu đèn pin nhưng không trúng Người Bắt!', style: 'info' });
   }
-  if (!hitSeeker) hostSendTo(playerId, { type: 'toast', message: '🔦 Đã chiếu đèn pin nhưng không trúng Người Bắt!', style: 'info' });
   hostMaintainFlashlights();
 }
 
@@ -1671,23 +1765,82 @@ function getPlayerMoveSpeed(pObj, inFinalMin) {
   return baseSpd;
 }
 
-function hostHandleSeekerBoost(playerId, msg) {
+const VALID_SEEKER_SKILLS = ['boost', 'invis', 'trap', 'xray'];
+
+function hostHandleSelectSeekerSkill(playerId, skillId) {
+  if (!hostRoom || hostRoom.phase !== 'prep') return;
+  if (!VALID_SEEKER_SKILLS.includes(skillId)) return;
+  const p = hostRoom.players[playerId];
+  const isHidden = !!(p && (p.secretChar || p.sansActive || p.knightActive));
+  if (!p || p.role !== 'seeker' || isHidden) return;
+  if (p.seekerSkill === skillId) return;
+  p.seekerSkill = skillId;
+  hostSendTo(playerId, { type: 'eventSound', kind: 'skillSelect' });
+}
+
+function hostHandleSeekerSkill(playerId, msg) {
   if (!hostRoom || hostRoom.phase !== 'playing') return;
-  if (hostRoom.timer <= FINAL_MINUTE_SEC) return; // Vào 1 phút cuối đã xóa kỹ năng tăng tốc
   if (msg) hostAcceptGuestPos(playerId, msg);
   const p = hostRoom.players[playerId];
   const isHidden = !!(p && (p.secretChar || p.sansActive || p.knightActive));
-  if (!p || p.role !== 'seeker' || isHidden || p.boostCooldown > 0 || p.boostTimer > 0 || p.stunTimer > 0) return;
+  if (!p || p.role !== 'seeker' || isHidden || p.stunTimer > 0) return;
 
-  p.boostTimer = SEEKER_BOOST_DURATION;
-  p.boostCooldown = SEEKER_BOOST_COOLDOWN;
-  hostSendTo(playerId, { type: 'boostSound' });
-  hostBroadcast({
-    type: 'toast',
-    message: `⚡ Người Bắt ${p.name} kích hoạt TĂNG TỐC trong ${SEEKER_BOOST_DURATION} giây!`,
-    style: 'warning'
-  });
+  const skill = p.seekerSkill || 'boost';
+  if (skill === 'boost') {
+    if (hostRoom.timer <= FINAL_MINUTE_SEC) return; // Vào 1 phút cuối đã có tốc độ phút cuối cố định
+    if (p.boostCooldown > 0 || p.boostTimer > 0) return;
+    p.boostTimer = SEEKER_BOOST_DURATION;
+    p.boostCooldown = SEEKER_BOOST_COOLDOWN;
+    hostSendTo(playerId, { type: 'boostSound' });
+    hostBroadcast({
+      type: 'toast',
+      message: `⚡ Người Bắt ${p.name} kích hoạt TĂNG TỐC trong ${SEEKER_BOOST_DURATION} giây!`,
+      style: 'warning'
+    });
+  } else if (skill === 'invis') {
+    if ((p.seekerInvisCooldown || 0) > 0 || (p.seekerInvisTimer || 0) > 0) return;
+    p.seekerInvisTimer = SEEKER_INVIS_DURATION;
+    p.seekerInvisCooldown = SEEKER_INVIS_COOLDOWN;
+    hostSendTo(playerId, { type: 'eventSound', kind: 'seekerInvis' });
+    hostSendTo(playerId, {
+      type: 'toast',
+      message: `👻 Đã kích hoạt TÀNG HÌNH trong ${SEEKER_INVIS_DURATION} giây! (Giấu thân & ánh sáng · Hồi ${SEEKER_INVIS_COOLDOWN}s)`,
+      style: 'success'
+    });
+  } else if (skill === 'trap') {
+    if ((p.trapCount || 0) <= 0) return;
+    const nowMs = performance.now();
+    if (nowMs - (p._lastTrapAtMs || 0) < 350) return;
+    p._lastTrapAtMs = nowMs;
+    p.trapCount--;
+    if (!hostRoom.traps) hostRoom.traps = [];
+    trapUidCounter++;
+    hostRoom.traps.push({
+      id: 'tr-' + trapUidCounter,
+      x: Math.round(p.x),
+      y: Math.round(p.y),
+      o: p.id,
+      ownerName: p.name
+    });
+    hostSendTo(playerId, { type: 'eventSound', kind: 'trapPlace' });
+    hostSendTo(playerId, {
+      type: 'toast',
+      message: `🪤 Đã đặt BẪY TÀNG HÌNH! (Còn ${p.trapCount}/${SEEKER_TRAP_MAX_COUNT} bẫy)`,
+      style: 'info'
+    });
+  } else if (skill === 'xray') {
+    if ((p.seekerXrayCooldown || 0) > 0 || (p.seekerXrayTimer || 0) > 0) return;
+    p.seekerXrayTimer = SEEKER_XRAY_DURATION;
+    p.seekerXrayCooldown = SEEKER_XRAY_COOLDOWN;
+    hostSendTo(playerId, { type: 'eventSound', kind: 'seekerXray' });
+    hostSendTo(playerId, {
+      type: 'toast',
+      message: `👁️ Đã kích hoạt NHÌN XUYÊN THẤU trong ${SEEKER_XRAY_DURATION} giây! (Hồi ${SEEKER_XRAY_COOLDOWN}s)`,
+      style: 'warning'
+    });
+  }
 }
+function hostHandleSeekerBoost(playerId, msg) { hostHandleSeekerSkill(playerId, msg); }
 
 // =========================================================================
 // HỆ THỐNG SỰ KIỆN NGẪU NHIÊN MỖI 60S (CÚP ĐIỆN 40% · MẤT TÍN HIỆU 40% · CỬA BÍ ẨN 20%)
@@ -1757,8 +1910,9 @@ function hostSpawnRandomEvent(forcedType = null) {
 }
 
 function hostFindSafeReturnPos(preferred) {
-  const seeker = hostRoom ? Object.values(hostRoom.players).find(pl => pl.role === 'seeker') : null;
-  if (preferred && (!seeker || Math.hypot(seeker.x - preferred.x, seeker.y - preferred.y) > 135)) {
+  const seekers = hostRoom ? Object.values(hostRoom.players).filter(pl => pl.role === 'seeker') : [];
+  const minDistSeekers = (px, py) => seekers.length ? Math.min(...seekers.map(s => Math.hypot(s.x - px, s.y - py))) : 999;
+  if (preferred && minDistSeekers(preferred.x, preferred.y) > 135) {
     return { x: preferred.x, y: preferred.y };
   }
   const pool = validHiderSpawns.length > 0 ? validHiderSpawns : validFloorTiles;
@@ -1767,7 +1921,7 @@ function hostFindSafeReturnPos(preferred) {
   for (let i = 0; i < Math.min(24, pool.length); i++) {
     const t = pool[Math.floor(Math.random() * pool.length)];
     const cx = (t.c + 0.5) * TILE_SIZE, cy = (t.r + 0.5) * TILE_SIZE;
-    const d = seeker ? Math.hypot(seeker.x - cx, seeker.y - cy) : 999;
+    const d = minDistSeekers(cx, cy);
     if (d > bestDist) { bestDist = d; best = { x: cx, y: cy }; }
   }
   return best;
@@ -1887,7 +2041,7 @@ function serializeActiveEvent(ev) {
   return null;
 }
 
-function updateBotAI(bot, players, seeker, dt, xrayOn) {
+function updateBotAI(bot, players, seekers, dt, xrayOn) {
   if (bot.stunTimer > 0) { bot.input = { dx: 0, dy: 0 }; return; }
   bot.botThink -= dt;
   if (bot.role === 'seeker') {
@@ -1897,19 +2051,18 @@ function updateBotAI(bot, players, seeker, dt, xrayOn) {
       bot.input = { ...bot.botDir }; return;
     }
     let target = null, bestD = Infinity;
-    const visionRange = xrayOn ? 9999 : 400;
+    const botXrayOn = xrayOn || (bot.seekerXrayTimer || 0) > 0;
+    const visionRange = botXrayOn ? 9999 : 400;
     players.forEach(p => {
       if (p.role === 'hider' && p.status === 'alive' && !p.inMysteryRoom && p.graceTimer <= 0 && (p.cloakTimer || 0) <= 0 && (p.luckyInvisTimer || 0) <= 0) {
         const d = Math.hypot(p.x - bot.x, p.y - bot.y);
-        const canSee = xrayOn || (p.luckyExposedTimer || 0) > 0 || (d < visionRange && hasLineOfSight(bot.x, bot.y, p.x, p.y));
+        const canSee = botXrayOn || (p.luckyExposedTimer || 0) > 0 || (p.trapExposedTimer || 0) > 0 || (d < visionRange && hasLineOfSight(bot.x, bot.y, p.x, p.y));
         if (d < bestD && canSee) { bestD = d; target = p; }
       }
     });
     if (target) {
       bot.input = { dx: (target.x - bot.x) / (bestD || 1), dy: (target.y - bot.y) / (bestD || 1) };
-      if (hostRoom.timer > FINAL_MINUTE_SEC && bot.boostCooldown <= 0 && bot.boostTimer <= 0 && bestD > 90 && bestD < 360) {
-        hostHandleSeekerBoost(bot.id, null);
-      }
+      if (bestD > 90 && bestD < 360) hostHandleSeekerSkill(bot.id, null);
     }
     else if (bot.botThink <= 0) {
       bot.botThink = 1.0 + Math.random(); const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
@@ -1918,18 +2071,23 @@ function updateBotAI(bot, players, seeker, dt, xrayOn) {
     } else bot.input = { ...bot.botDir };
     if (Math.hypot(bot.input.dx, bot.input.dy) > 0.1) bot.yaw = Math.atan2(-bot.input.dx, -bot.input.dy);
   } else if (bot.status === 'alive') {
-    if (bot.hasItem && seeker && seeker.blindTimer <= 0) {
-      const distS = Math.hypot(seeker.x - bot.x, seeker.y - bot.y);
-      if (distS < FLASH_RANGE * 0.8 && hasLineOfSight(bot.x, bot.y, seeker.x, seeker.y)) {
-        bot.yaw = Math.atan2(-(seeker.x - bot.x), -(seeker.y - bot.y)); hostHandleUseFlashlight(bot.id, null); return;
+    const visibleSeekers = (seekers || []).filter(s => (s.luckyInvisTimer || 0) <= 0 && (s.seekerInvisTimer || 0) <= 0);
+    let nearestSeeker = null, nearestDist = Infinity;
+    visibleSeekers.forEach(s => {
+      const d = Math.hypot(s.x - bot.x, s.y - bot.y);
+      if (d < nearestDist) { nearestDist = d; nearestSeeker = s; }
+    });
+    if (bot.hasItem && nearestSeeker && nearestSeeker.blindTimer <= 0) {
+      if (nearestDist < FLASH_RANGE * 0.8 && hasLineOfSight(bot.x, bot.y, nearestSeeker.x, nearestSeeker.y)) {
+        bot.yaw = Math.atan2(-(nearestSeeker.x - bot.x), -(nearestSeeker.y - bot.y)); hostHandleUseFlashlight(bot.id, null); return;
       }
     }
-    if (seeker && (seeker.luckyInvisTimer || 0) <= 0 && Math.hypot(seeker.x - bot.x, seeker.y - bot.y) < 260) {
-      const dx = bot.x - seeker.x, dy = bot.y - seeker.y, d = Math.hypot(dx, dy) || 1;
+    if (nearestSeeker && nearestDist < 260) {
+      const dx = bot.x - nearestSeeker.x, dy = bot.y - nearestSeeker.y, d = Math.hypot(dx, dy) || 1;
       bot.input = { dx: dx / d, dy: dy / d }; bot.yaw = Math.atan2(-bot.input.dx, -bot.input.dy); return;
     }
     const needRescue = players.some(p => p.role === 'hider' && p.status === 'jailed' && p.lockTimer <= 0);
-    const seekerNearCenter = seeker && Math.hypot(seeker.x - (CENTER_TILE + 0.5) * TILE_SIZE, seeker.y - (CENTER_TILE + 0.5) * TILE_SIZE) < 270;
+    const seekerNearCenter = visibleSeekers.some(s => Math.hypot(s.x - (CENTER_TILE + 0.5) * TILE_SIZE, s.y - (CENTER_TILE + 0.5) * TILE_SIZE) < 270);
     if (hostRoom.phase === 'playing' && needRescue && !seekerNearCenter) {
       if (isInRescueZone(bot.x, bot.y)) { hostHandleRescue(bot.id, null); return; }
       const r = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(bot.y / TILE_SIZE))), c = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(bot.x / TILE_SIZE)));
@@ -2004,7 +2162,7 @@ function startHostGameLoop() {
       else { pulseOn = false; pulseCountdown = Math.ceil(XRAY_CYCLE_SEC - mod); }
     }
 
-    const players = Object.values(hostRoom.players), seeker = players.find(p => p.role === 'seeker');
+    const players = Object.values(hostRoom.players), seekers = players.filter(p => p.role === 'seeker');
     for (const p of players) {
       if (p.graceTimer > 0) p.graceTimer = Math.max(0, p.graceTimer - DT);
       if (p.blindTimer > 0) p.blindTimer = Math.max(0, p.blindTimer - DT);
@@ -2014,6 +2172,11 @@ function startHostGameLoop() {
       if (inFinalMin) { p.boostTimer = 0; }
       else if (p.boostTimer > 0) { p.boostTimer = Math.max(0, p.boostTimer - DT); }
       if (p.boostCooldown > 0) p.boostCooldown = Math.max(0, p.boostCooldown - DT);
+      if (p.seekerInvisTimer > 0) p.seekerInvisTimer = Math.max(0, p.seekerInvisTimer - DT);
+      if (p.seekerInvisCooldown > 0) p.seekerInvisCooldown = Math.max(0, p.seekerInvisCooldown - DT);
+      if (p.seekerXrayTimer > 0) p.seekerXrayTimer = Math.max(0, p.seekerXrayTimer - DT);
+      if (p.seekerXrayCooldown > 0) p.seekerXrayCooldown = Math.max(0, p.seekerXrayCooldown - DT);
+      if (p.trapExposedTimer > 0) p.trapExposedTimer = Math.max(0, p.trapExposedTimer - DT);
       if (p.luckySpeedTimer > 0) p.luckySpeedTimer = Math.max(0, p.luckySpeedTimer - DT);
       if (p.luckyVisionTimer > 0) p.luckyVisionTimer = Math.max(0, p.luckyVisionTimer - DT);
       if (p.luckyExposedTimer > 0) p.luckyExposedTimer = Math.max(0, p.luckyExposedTimer - DT);
@@ -2024,7 +2187,7 @@ function startHostGameLoop() {
         if (prev > 0 && p.lockTimer === 0) hostBroadcast({ type: 'toast', message: `🔓 ${p.name} đã hết ${JAIL_LOCK_SECONDS}s khóa! Có thể CỨU!`, style: 'success' });
       }
       if (p.isBot && (p.status === 'alive' || p.status === 'seeking')) {
-        const px = p.x, py = p.y; updateBotAI(p, players, seeker, DT, pulseOn);
+        const px = p.x, py = p.y; updateBotAI(p, players, seekers, DT, pulseOn);
         const botSpd = getPlayerMoveSpeed(p, inFinalMin); moveWithCollision(p, p.input.dx * botSpd, p.input.dy * botSpd, DT, hostRoom.phase);
         p.moving = Math.hypot(p.x - px, p.y - py) > 0.5;
       }
@@ -2045,24 +2208,53 @@ function startHostGameLoop() {
       }
     }
 
-    if (hostRoom.phase === 'playing' && seeker && seeker.blindTimer <= 0 && seeker.stunTimer <= 0) {
+    // Xử lý Người Chạy đạp trúng BẪY TÀNG HÌNH của Người Bắt -> Choáng 5s + Lộ vị trí!
+    if (hostRoom.phase === 'playing' && hostRoom.traps && hostRoom.traps.length > 0) {
       for (const h of players) {
-        if (h.role === 'hider' && h.status === 'alive' && !h.inMysteryRoom && h.graceTimer <= 0 && (h.cloakTimer || 0) <= 0 && Math.hypot(seeker.x - h.x, seeker.y - h.y) < PLAYER_RADIUS * 2.25) {
-          h.stunTimer = 0; h.luckySpeedTimer = 0; h.luckyVisionTimer = 0; h.luckyExposedTimer = 0; h.luckyInvisTimer = 0;
-          if (h.hasItem) { h.hasItem = false; hostMaintainFlashlights(); }
-          h.hearts = Math.max(0, (typeof h.hearts === 'number' ? h.hearts : HIDER_MAX_HEARTS) - 1);
-          if (inFinalMin) {
-            h.hearts = 0; h.status = 'eliminated'; h.elimReason = 'finalMinute'; h.lockTimer = 0; h.tpSeq++;
-            hostBroadcast({ type: 'toast', message: `💀 [PHÚT CUỐI] ${h.name} bị ${seeker.name} bắt và THUA NGAY!`, style: 'danger' });
-          } else if (h.hearts <= 0) {
-            h.status = 'eliminated'; h.elimReason = 'hearts'; h.lockTimer = 0; h.tpSeq++;
-            hostBroadcast({ type: 'toast', message: `💔 ${h.name} bị bắt lần ${HIDER_MAX_HEARTS} (hết tim) và CHẾT NGAY!`, style: 'danger' });
-          } else {
-            h.status = 'jailed'; h.lockTimer = JAIL_LOCK_SECONDS; const a = Math.random() * Math.PI * 2;
-            h.x = (CENTER_TILE + 0.5) * TILE_SIZE + Math.cos(a) * 28; h.y = (CENTER_TILE + 0.5) * TILE_SIZE + Math.sin(a) * 28; h.tpSeq++;
-            hostBroadcast({ type: 'toast', message: `⛓️ ${h.name} bị đưa vào Lồng Giam! Còn ${h.hearts}/${HIDER_MAX_HEARTS} ❤️ (Khóa cứu ${JAIL_LOCK_SECONDS}s)`, style: 'warning' });
+        if (h.role !== 'hider' || h.status !== 'alive' || h.inMysteryRoom || h.graceTimer > 0 || (h.cloakTimer || 0) > 0) continue;
+        for (let ti = hostRoom.traps.length - 1; ti >= 0; ti--) {
+          const tr = hostRoom.traps[ti];
+          if (Math.hypot(h.x - tr.x, h.y - tr.y) <= SEEKER_TRAP_TRIGGER_RADIUS) {
+            hostRoom.traps.splice(ti, 1);
+            h.stunTimer = Math.max(h.stunTimer || 0, SEEKER_TRAP_STUN_SEC);
+            h.stunSource = 'trap';
+            h.trapExposedTimer = Math.max(h.trapExposedTimer || 0, SEEKER_TRAP_EXPOSE_SEC);
+            h.moving = false;
+            h.tpSeq++;
+            hostSendTo(h.id, { type: 'eventSound', kind: 'trapSnap' });
+            hostSendToRole('seeker', { type: 'eventSound', kind: 'trapSnap' });
+            hostBroadcast({
+              type: 'toast',
+              message: `🪤 ${h.name} đã ĐẠP TRÚNG BẪY! Bị choáng ${SEEKER_TRAP_STUN_SEC}s & lộ vị trí!`,
+              style: 'danger'
+            });
+            break;
           }
-          hostCheckMatchEnd();
+        }
+      }
+    }
+
+    if (hostRoom.phase === 'playing' && seekers.length > 0) {
+      for (const seeker of seekers) {
+        if (seeker.blindTimer > 0 || seeker.stunTimer > 0) continue;
+        for (const h of players) {
+          if (h.role === 'hider' && h.status === 'alive' && !h.inMysteryRoom && h.graceTimer <= 0 && (h.cloakTimer || 0) <= 0 && Math.hypot(seeker.x - h.x, seeker.y - h.y) < PLAYER_RADIUS * 2.25) {
+            h.stunTimer = 0; h.trapExposedTimer = 0; h.luckySpeedTimer = 0; h.luckyVisionTimer = 0; h.luckyExposedTimer = 0; h.luckyInvisTimer = 0;
+            if (h.hasItem) { h.hasItem = false; hostMaintainFlashlights(); }
+            h.hearts = Math.max(0, (typeof h.hearts === 'number' ? h.hearts : HIDER_MAX_HEARTS) - 1);
+            if (inFinalMin) {
+              h.hearts = 0; h.status = 'eliminated'; h.elimReason = 'finalMinute'; h.lockTimer = 0; h.tpSeq++;
+              hostBroadcast({ type: 'toast', message: `💀 [PHÚT CUỐI] ${h.name} bị ${seeker.name} bắt và THUA NGAY!`, style: 'danger' });
+            } else if (h.hearts <= 0) {
+              h.status = 'eliminated'; h.elimReason = 'hearts'; h.lockTimer = 0; h.tpSeq++;
+              hostBroadcast({ type: 'toast', message: `💔 ${h.name} bị bắt lần ${HIDER_MAX_HEARTS} (hết tim) và CHẾT NGAY!`, style: 'danger' });
+            } else {
+              h.status = 'jailed'; h.lockTimer = JAIL_LOCK_SECONDS; const a = Math.random() * Math.PI * 2;
+              h.x = (CENTER_TILE + 0.5) * TILE_SIZE + Math.cos(a) * 28; h.y = (CENTER_TILE + 0.5) * TILE_SIZE + Math.sin(a) * 28; h.tpSeq++;
+              hostBroadcast({ type: 'toast', message: `⛓️ ${h.name} bị ${seeker.name} đưa vào Lồng Giam! Còn ${h.hearts}/${HIDER_MAX_HEARTS} ❤️ (Khóa cứu ${JAIL_LOCK_SECONDS}s)`, style: 'warning' });
+            }
+            hostCheckMatchEnd();
+          }
         }
       }
     }
@@ -2149,6 +2341,7 @@ function startHostGameLoop() {
       type: 'gameState', phase: hostRoom.phase, timer: Math.ceil(hostRoom.timer),
       isFinalMinute: inFinalMin, xrayActive: pulseOn, xrayCountdown: pulseCountdown, items: hostRoom.items, luckyBlock: hostRoom.luckyBlock,
       activeEvent: serializeActiveEvent(hostRoom.activeEvent),
+      traps: (hostRoom.traps || []).map(tr => ({ id: tr.id, x: tr.x, y: tr.y, o: tr.o })),
       players: players.map(p => ({
         id: p.id, name: p.name, skin: p.skin, hat: p.hat, sansActive: !!p.sansActive, knightActive: !!p.knightActive, secretChar: p.secretChar || null,
         x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, yaw: Number(p.yaw.toFixed(2)),
@@ -2167,7 +2360,14 @@ function startHostGameLoop() {
         hasItem: p.hasItem, grace: p.graceTimer > 0, moving: p.moving,
         inMysteryRoom: !!p.inMysteryRoom,
         hasCloakSkill: !!p.hasCloakSkill,
-        cloakTimer: Number((p.cloakTimer || 0).toFixed(1))
+        cloakTimer: Number((p.cloakTimer || 0).toFixed(1)),
+        seekerSkill: p.seekerSkill || 'boost',
+        seekerInvis: Number((p.seekerInvisTimer || 0).toFixed(1)),
+        seekerInvisCd: Math.ceil(p.seekerInvisCooldown || 0),
+        seekerXray: Number((p.seekerXrayTimer || 0).toFixed(1)),
+        seekerXrayCd: Math.ceil(p.seekerXrayCooldown || 0),
+        trapCount: typeof p.trapCount === 'number' ? p.trapCount : SEEKER_TRAP_MAX_COUNT,
+        trapExposed: Number((p.trapExposedTimer || 0).toFixed(1))
       }))
     });
   }, 1000 / 30);
@@ -2178,14 +2378,15 @@ function handleClientPacket(data) {
   if (data.type === 'lobbyUpdate') {
     gamePhase = data.phase; currentRoomCode = data.code; configuredDuration = data.matchDuration || 180;
     lobbyCodeEl.textContent = data.code; durationDisplay.textContent = formatClock(configuredDuration);
-    renderActiveEvent = null;
-    endOverlay.classList.add('hidden'); blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); blackoutVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); mysteryVignette.classList.add('hidden'); minimapOffline.classList.add('hidden'); hudLuckyBadge._luckyKey = ''; hudEventBadge._evKey = '';
-    seekerRedLight.intensity = 0; seekerRedLight.position.set(0, -100, 0);
+    renderActiveEvent = null; renderTraps = [];
+    endOverlay.classList.add('hidden'); blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); seekerInvisVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); blackoutVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); mysteryVignette.classList.add('hidden'); minimapOffline.classList.add('hidden'); seekerSkillPicker.classList.add('hidden'); hudLuckyBadge._luckyKey = ''; hudEventBadge._evKey = '';
+    resetSeekerLights();
     luckyBlockLight.intensity = 0; luckyBlockLight.position.set(0, -100, 0);
     eventAccentLight.intensity = 0; eventAccentLight.position.set(0, -100, 0);
     if (powerGeneratorMesh) powerGeneratorMesh.visible = false;
     if (signalTowerMesh) signalTowerMesh.visible = false;
     if (mysteryDoorMesh) mysteryDoorMesh.visible = false;
+    for (const id in trapMeshes) { scene.remove(trapMeshes[id]); disposeObject3D(trapMeshes[id]); delete trapMeshes[id]; }
     releaseAllFxLights();
     stopGameBgm();
     showScreen(lobbyScreen);
@@ -2217,7 +2418,7 @@ function handleClientPacket(data) {
     btnDurMinus.classList.toggle('hidden', !isHost); btnDurPlus.classList.toggle('hidden', !isHost);
     waitingHostText.classList.toggle('hidden', isHost);
   } else if (data.type === 'gameStarted') {
-    gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = false; xrayActive = false; renderActiveEvent = null; currentVisualMood = '';
+    gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = false; xrayActive = false; renderActiveEvent = null; renderTraps = []; currentVisualMood = '';
     endOverlay.classList.add('hidden'); settingsOverlay.classList.add('hidden');
     camYaw = 0; camPitch = 0; localPlayer = { x: 0, y: 0, tpSeq: -1, initialized: false, moving: false, wasInMysteryRoom: false };
     activeMapGrid = decodeMapGrid(data.mapRows);
@@ -2225,6 +2426,7 @@ function handleClientPacket(data) {
     rebuildBackroomsWorld3D(activeMapGrid);
     for (const id in playerMeshes) { disposeNameTag(playerMeshes[id].nameTag); scene.remove(playerMeshes[id].mesh); delete playerMeshes[id]; }
     for (const id in groundItemMeshes) { scene.remove(groundItemMeshes[id]); delete groundItemMeshes[id]; }
+    for (const id in trapMeshes) { scene.remove(trapMeshes[id]); disposeObject3D(trapMeshes[id]); delete trapMeshes[id]; }
     if (luckyBlockMesh) { scene.remove(luckyBlockMesh); luckyBlockMesh = null; }
     if (powerGeneratorMesh) powerGeneratorMesh.visible = false;
     if (signalTowerMesh) signalTowerMesh.visible = false;
@@ -2240,18 +2442,18 @@ function handleClientPacket(data) {
     activeVoidBursts3D.length = 0;
     releaseAllFxLights();
     luckyBlockLight.intensity = 0; luckyBlockLight.position.set(0, -100, 0);
-    seekerRedLight.intensity = 0; seekerRedLight.position.set(0, -100, 0);
+    resetSeekerLights();
     eventAccentLight.intensity = 0; eventAccentLight.position.set(0, -100, 0);
     stunOverlay.classList.add('hidden');
     for (const id in smoothPlayers) delete smoothPlayers[id];
-    boostVignette.classList.add('hidden'); blackoutVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); mysteryVignette.classList.add('hidden'); minimapOffline.classList.add('hidden');
+    boostVignette.classList.add('hidden'); seekerInvisVignette.classList.add('hidden'); blackoutVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); mysteryVignette.classList.add('hidden'); minimapOffline.classList.add('hidden'); seekerSkillPicker.classList.add('hidden');
     hudLuckyBadge._luckyKey = ''; hudEventBadge._evKey = '';
     hudDirty = true;
     showScreen(gameScreen); resize3D(); detectTouchControls(); showTemporarySwipeTip(); startGameBgm(true);
   } else if (data.type === 'gameState') {
     gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = !!data.isFinalMinute;
     xrayActive = !!data.xrayActive; xrayCountdown = data.xrayCountdown || 0;
-    renderPlayers = data.players; renderItems = data.items || []; renderLuckyBlock = data.luckyBlock || null; renderActiveEvent = data.activeEvent || null;
+    renderPlayers = data.players; renderItems = data.items || []; renderLuckyBlock = data.luckyBlock || null; renderActiveEvent = data.activeEvent || null; renderTraps = data.traps || [];
     const me = renderPlayers.find(p => p.id === myId);
     if (me && (!localPlayer.initialized || me.tpSeq !== localPlayer.tpSeq)) {
       localPlayer.x = me.x; localPlayer.y = me.y; localPlayer.tpSeq = me.tpSeq; localPlayer.initialized = true;
@@ -2282,13 +2484,14 @@ function handleClientPacket(data) {
   else if (data.type === 'eventSound') playEventSound(data.kind);
   else if (data.type === 'toast') showToast(data.message, data.style || 'info');
   else if (data.type === 'gameEnded') {
-    gamePhase = 'ended'; isFinalMinute = false; xrayActive = false; renderActiveEvent = null; blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); blackoutVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); mysteryVignette.classList.add('hidden'); minimapOffline.classList.add('hidden'); hudLuckyBadge._luckyKey = ''; hudEventBadge._evKey = '';
-    seekerRedLight.intensity = 0; seekerRedLight.position.set(0, -100, 0);
+    gamePhase = 'ended'; isFinalMinute = false; xrayActive = false; renderActiveEvent = null; renderTraps = []; blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); seekerInvisVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); blackoutVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); mysteryVignette.classList.add('hidden'); minimapOffline.classList.add('hidden'); seekerSkillPicker.classList.add('hidden'); hudLuckyBadge._luckyKey = ''; hudEventBadge._evKey = '';
+    resetSeekerLights();
     luckyBlockLight.intensity = 0; luckyBlockLight.position.set(0, -100, 0);
     eventAccentLight.intensity = 0; eventAccentLight.position.set(0, -100, 0);
     if (powerGeneratorMesh) powerGeneratorMesh.visible = false;
     if (signalTowerMesh) signalTowerMesh.visible = false;
     if (mysteryDoorMesh) mysteryDoorMesh.visible = false;
+    for (const id in trapMeshes) { scene.remove(trapMeshes[id]); disposeObject3D(trapMeshes[id]); delete trapMeshes[id]; }
     releaseAllFxLights();
     stopGameBgm();
     settingsOverlay.classList.add('hidden'); if (document.pointerLockElement) document.exitPointerLock();
@@ -2439,7 +2642,8 @@ btnCreate.addEventListener('click', () => {
       else if (msg.type === 'useItem') hostHandleUseFlashlight(peerId, msg);
       else if (msg.type === 'blaster') hostHandleBlaster(peerId, msg);
       else if (msg.type === 'shadeSoul') hostHandleShadeSoul(peerId, msg);
-      else if (msg.type === 'seekerBoost') hostHandleSeekerBoost(peerId, msg);
+      else if (msg.type === 'selectSeekerSkill') hostHandleSelectSeekerSkill(peerId, msg.skill);
+      else if (msg.type === 'seekerSkill' || msg.type === 'seekerBoost') hostHandleSeekerSkill(peerId, msg);
       else if (msg.type === 'eventInteract') hostHandleEventInteract(peerId, msg);
       else if (msg.type === 'useCloak') hostHandleUseCloak(peerId, msg);
       else if (msg.type === 'reqMap') {
@@ -2484,7 +2688,7 @@ btnJoin.addEventListener('click', () => {
     name,
     skin: myCosmetics.skin,
     hat: myCosmetics.hat,
-    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 18
+    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 19
   }, {
     onProgress: (text) => {
       setMenuLoading(true, text);
@@ -2552,17 +2756,50 @@ btnStartGame.addEventListener('click', () => {
 
   assignUniqueSecretsInRoom(true);
   const newMap = generateRandomBackroomsMap(); activeMapGrid = newMap; computeMapNavigationData(newMap);
-  const seekerIdx = Math.floor(Math.random() * list.length), spawns = validHiderSpawns.slice().sort(() => Math.random() - 0.5);
-  let sIdx = 0;
+  // Quy tắc số Người Bắt: > 10 người (từ 11..20 người) -> 2 Người Bắt; <= 10 người -> 1 Người Bắt
+  const seekerCount = list.length >= MULTI_SEEKER_MIN_PLAYERS ? 2 : 1;
+  const shuffledIdx = list.map((_, i) => i);
+  for (let i = shuffledIdx.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffledIdx[i], shuffledIdx[j]] = [shuffledIdx[j], shuffledIdx[i]];
+  }
+  const seekerSet = new Set(shuffledIdx.slice(0, seekerCount));
+  const spawns = validHiderSpawns.slice().sort(() => Math.random() - 0.5);
+  let sIdx = 0, seekerOrder = 0;
+  const seekerNames = [];
   list.forEach((p, idx) => {
-    p.input = { dx: 0, dy: 0 }; p.hearts = HIDER_MAX_HEARTS; p.elimReason = ''; p.lockTimer = 0; p.graceTimer = 0; p.blindTimer = 0; p.stunTimer = 0; p.stunSource = 'sans'; p.blasterCooldown = 0; p.shadeCooldown = 0; p.boostTimer = 0; p.boostCooldown = 0; p.luckySpeedTimer = 0; p.luckyVisionTimer = 0; p.luckyExposedTimer = 0; p.luckyInvisTimer = 0; p.hasItem = false; p.inMysteryRoom = false; p.mysteryReturnPos = null; p.hasCloakSkill = false; p.cloakTimer = 0; p.yaw = 0; p.tpSeq++;
-    if (idx === seekerIdx) { p.role = 'seeker'; p.status = 'seeking'; p.x = (CENTER_TILE + 0.5) * TILE_SIZE; p.y = (CENTER_TILE + 0.5) * TILE_SIZE; }
+    p.input = { dx: 0, dy: 0 }; p.hearts = HIDER_MAX_HEARTS; p.elimReason = ''; p.lockTimer = 0; p.graceTimer = 0; p.blindTimer = 0; p.stunTimer = 0; p.stunSource = 'sans'; p.blasterCooldown = 0; p.shadeCooldown = 0; p.boostTimer = 0; p.boostCooldown = 0; p.luckySpeedTimer = 0; p.luckyVisionTimer = 0; p.luckyExposedTimer = 0; p.luckyInvisTimer = 0; p.hasItem = false; p.inMysteryRoom = false; p.mysteryReturnPos = null; p.hasCloakSkill = false; p.cloakTimer = 0;
+    p.seekerSkill = 'boost'; p.seekerInvisTimer = 0; p.seekerInvisCooldown = 0; p.seekerXrayTimer = 0; p.seekerXrayCooldown = 0; p.trapCount = SEEKER_TRAP_MAX_COUNT; p.trapExposedTimer = 0; p._lastTrapAtMs = 0;
+    p.yaw = 0; p.tpSeq++;
+    if (seekerSet.has(idx)) {
+      p.role = 'seeker'; p.status = 'seeking';
+      const offsetX = seekerCount > 1 ? (seekerOrder === 0 ? -34 : 34) : 0;
+      p.x = (CENTER_TILE + 0.5) * TILE_SIZE + offsetX; p.y = (CENTER_TILE + 0.5) * TILE_SIZE;
+      seekerOrder++;
+      seekerNames.push(p.name);
+      if (p.isBot) {
+        const botSkills = ['boost', 'invis', 'xray'];
+        p.seekerSkill = botSkills[Math.floor(Math.random() * botSkills.length)];
+      }
+    }
     else { p.role = 'hider'; p.status = 'alive'; const sp = spawns[sIdx % spawns.length] || { r: 1, c: 1 }; sIdx++; p.x = (sp.c + 0.5) * TILE_SIZE; p.y = (sp.r + 0.5) * TILE_SIZE; }
   });
 
-  hostRoom.items = []; hostRoom.luckyBlock = null; hostRoom.luckySpawnTimer = LUCKY_FIRST_SPAWN_SEC; hostRoom.activeEvent = null; hostRoom.eventTimer = EVENT_INTERVAL_SEC; hostRoom.activeBlasters = []; hostRoom.activeShadeSouls = []; hostMaintainFlashlights(); hostRoom.phase = 'prep'; hostRoom.timer = PREP_DURATION; hostRoom.finalMinuteAlerted = false;
+  hostRoom.items = []; hostRoom.traps = []; hostRoom.luckyBlock = null; hostRoom.luckySpawnTimer = LUCKY_FIRST_SPAWN_SEC; hostRoom.activeEvent = null; hostRoom.eventTimer = EVENT_INTERVAL_SEC; hostRoom.activeBlasters = []; hostRoom.activeShadeSouls = []; hostMaintainFlashlights(); hostRoom.phase = 'prep'; hostRoom.timer = PREP_DURATION; hostRoom.finalMinuteAlerted = false;
   hostBroadcast({ type: 'gameStarted', phase: 'prep', timer: PREP_DURATION, mapRows: encodeMapGrid(newMap) });
-  hostBroadcast({ type: 'toast', message: `${list[seekerIdx].name} là NGƯỜI BẮT! Hãy chạy trốn trong 15s!`, style: 'warning' });
+  hostBroadcast({
+    type: 'toast',
+    message: seekerCount > 1
+      ? `👹 ${seekerNames.join(' & ')} là ${seekerCount} NGƯỜI BẮT! Hãy chạy trốn trong ${PREP_DURATION}s!`
+      : `${seekerNames[0]} là NGƯỜI BẮT! Hãy chạy trốn trong ${PREP_DURATION}s!`,
+    style: 'warning'
+  });
+  Object.values(hostRoom.players).forEach(pl => {
+    const isHid = !!(pl.secretChar || pl.sansActive || pl.knightActive);
+    if (!pl.isBot && pl.role === 'seeker' && !isHid) {
+      hostSendTo(pl.id, { type: 'toast', message: `🎯 Chọn 1 trong 4 KỸ NĂNG Người Bắt (phím 1-4 hoặc bấm chọn) trong ${PREP_DURATION}s!`, style: 'info' });
+    }
+  });
 });
 btnBackLobby.addEventListener('click', () => { if (isHost && hostRoom) { hostRoom.phase = 'lobby'; hostEmitLobby(); } });
 
@@ -2577,7 +2814,7 @@ function detectTouchControls() {
   mobileControls.classList.toggle('hidden', !isTouchDevice); updateLockHint();
 }
 function updateLockHint() {
-  const modalOpen = !endOverlay.classList.contains('hidden') || !settingsOverlay.classList.contains('hidden');
+  const modalOpen = !endOverlay.classList.contains('hidden') || !settingsOverlay.classList.contains('hidden') || !seekerSkillPicker.classList.contains('hidden');
   pcLockHint.classList.toggle('hidden', !(gameScreen.classList.contains('active') && !isTouchDevice && document.pointerLockElement !== gameCanvas && !modalOpen));
 }
 function requestGamePointerLock() {
@@ -2657,13 +2894,21 @@ function sendRescue() { const s = buildActionSnapshot(); if (isHost) hostHandleR
 function sendUseFlashlight() { const s = buildActionSnapshot(); if (isHost) hostHandleUseFlashlight(myId, s); else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'useItem', ...s }); }
 function sendUseBlaster() { const s = buildActionSnapshot(); if (isHost) hostHandleBlaster(myId, s); else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'blaster', ...s }); }
 function sendUseShadeSoul() { const s = buildActionSnapshot(); if (isHost) hostHandleShadeSoul(myId, s); else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'shadeSoul', ...s }); }
-function sendUseSeekerBoost() {
+function sendSelectSeekerSkill(skillId) {
+  if (gamePhase !== 'prep' || !VALID_SEEKER_SKILLS.includes(skillId)) return;
+  const me = renderPlayers.find(p => p.id === myId);
+  if (!me || me.role !== 'seeker' || me.sansActive || me.knightActive || me.secretChar) return;
+  if (isHost) hostHandleSelectSeekerSkill(myId, skillId);
+  else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'selectSeekerSkill', skill: skillId });
+}
+function sendUseSeekerSkill() {
   const me = renderPlayers.find(p => p.id === myId);
   if (!me || me.role !== 'seeker' || me.sansActive || me.knightActive || me.secretChar) return;
   const s = buildActionSnapshot();
-  if (isHost) hostHandleSeekerBoost(myId, s);
-  else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'seekerBoost', ...s });
+  if (isHost) hostHandleSeekerSkill(myId, s);
+  else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'seekerSkill', ...s });
 }
+function sendUseSeekerBoost() { sendUseSeekerSkill(); }
 function getAvailableEventAction(me, curX, curY) {
   if (!me || gamePhase !== 'playing' || !renderActiveEvent) return null;
   if (me.role !== 'hider' || me.status !== 'alive' || (me.stunTimer || 0) > 0) return null;
@@ -2713,17 +2958,21 @@ function sendPrimarySkillOrItem() {
 window.addEventListener('keydown', (e) => {
   if (!gameScreen.classList.contains('active') || !settingsOverlay.classList.contains('hidden')) return;
   const k = e.key.toLowerCase(); keys[k] = true;
+  if (gamePhase === 'prep' && (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4')) {
+    const mapSkill = { '1': 'boost', '2': 'invis', '3': 'trap', '4': 'xray' };
+    sendSelectSeekerSkill(mapSkill[e.key]);
+  }
   if (e.key === 'Shift') {
     const me = renderPlayers.find(p => p.id === myId);
     if (me && me.role === 'seeker' && !me.sansActive && !me.knightActive && !me.secretChar) {
-      e.preventDefault(); sendUseSeekerBoost();
+      e.preventDefault(); sendUseSeekerSkill();
     }
   }
   if (e.code === 'Space' || k === 'e') {
     e.preventDefault();
     const me = renderPlayers.find(p => p.id === myId);
     if (me && me.role === 'seeker') {
-      if (!me.sansActive && !me.knightActive && !me.secretChar) sendUseSeekerBoost();
+      if (!me.sansActive && !me.knightActive && !me.secretChar) sendUseSeekerSkill();
     } else if (me) {
       const cx = localPlayer.initialized ? localPlayer.x : me.x;
       const cy = localPlayer.initialized ? localPlayer.y : me.y;
@@ -2808,7 +3057,8 @@ function updateHUD() {
   setElClass(hudXrayBadge, 'hidden', !showXrayHud); setElClass(hudXrayBadge, 'active-pulse', showXrayHud && xrayActive);
   if (showXrayHud) setElText(hudXrayBadge, xrayActive ? `👁️ THẤU THỊ (${xrayCountdown}s)` : `👁️ Hồi ${xrayCountdown}s`);
 
-  setElClass(xrayVignette, 'hidden', !(showXrayHud && xrayActive));
+  const isSeekerSkillXray = (me.role === 'seeker' && gamePhase === 'playing' && (me.seekerXray || 0) > 0);
+  setElClass(xrayVignette, 'hidden', !((showXrayHud && xrayActive) || isSeekerSkillXray));
   setElClass(caughtVignette, 'hidden', me.status !== 'jailed');
 
   const isAliveHider = (me.role === 'hider' && me.status === 'alive');
@@ -2848,18 +3098,21 @@ function updateHUD() {
   }
   setElText(hudStats, `Sống: ${aliveCount} | Giam: ${jailedCount} | Loại: ${elimCount}`);
 
-  // Hiệu ứng & đếm ngược khi bị choáng (áp dụng cho cả Người Chạy & Người Bắt)
+  // Hiệu ứng & đếm ngược khi bị choáng (Sans / Knight / Đạp trúng Bẫy Người Bắt)
   const isStunned = ((me.role === 'seeker' || isAliveHider) && me.stunTimer > 0);
   const isVoidStun = (me.stunSource === 'knight');
+  const isTrapStun = (me.stunSource === 'trap');
   setElClass(stunOverlay, 'hidden', !isStunned);
   setElClass(stunOverlay, 'void-stun', isStunned && isVoidStun);
+  setElClass(stunOverlay, 'trap-stun', isStunned && isTrapStun);
   if (isStunned) {
+    if (stunTitle) setElText(stunTitle, isTrapStun ? '🪤 ĐẠP TRÚNG BẪY! 🪤' : '⚡ BỊ CHOÁNG! ⚡');
     setElText(stunCountdown, me.role === 'seeker'
       ? `Đứng im & không thể bắt người: ${me.stunTimer.toFixed(1)}s`
-      : `Đứng im không thể di chuyển: ${me.stunTimer.toFixed(1)}s`);
-    roleTxt = isVoidStun ? `🌑 BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)` : `⚡ BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)`;
-    roleBorder = isVoidStun ? '#a78bfa' : '#38bdf8';
-    roleColor = isVoidStun ? '#ddd6fe' : '#7dd3fc';
+      : (isTrapStun ? `Đứng im & bị lộ vị trí: ${me.stunTimer.toFixed(1)}s` : `Đứng im không thể di chuyển: ${me.stunTimer.toFixed(1)}s`));
+    roleTxt = isTrapStun ? `🪤 MẮC BẪY (${me.stunTimer.toFixed(1)}s)` : (isVoidStun ? `🌑 BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)` : `⚡ BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)`);
+    roleBorder = isTrapStun ? '#fb7185' : (isVoidStun ? '#a78bfa' : '#38bdf8');
+    roleColor = isTrapStun ? '#ffe4e6' : (isVoidStun ? '#ddd6fe' : '#7dd3fc');
   }
   setElText(hudRole, roleTxt);
   setElStyle(hudRole, 'borderColor', roleBorder);
@@ -2895,34 +3148,86 @@ function updateHUD() {
     setElHtml(btnMobileShade, shadeReady ? '🌑<br>SOUL' : `🌑<br>${me.shadeCd}s`);
   }
 
-  // Kỹ năng Tăng Tốc của Người Tìm (chỉ dành cho Người Tìm thường; nhân vật ẩn chỉ dùng kỹ năng cá nhân)
+  // Bảng chọn 1 trong 4 kỹ năng cho Người Bắt thường trong giai đoạn chuẩn bị (Prep)
+  const mySeekerSkill = me.seekerSkill || 'boost';
+  const showSkillPicker = (me.role === 'seeker' && gamePhase === 'prep' && !isHiddenChar);
+  const prevPickerHidden = seekerSkillPicker.classList.contains('hidden');
+  setElClass(seekerSkillPicker, 'hidden', !showSkillPicker);
+  if (prevPickerHidden !== !showSkillPicker) updateLockHint();
+  if (showSkillPicker) {
+    setElText(sspCountdown, `Còn ${gameTimer}s • Bấm chọn hoặc nhấn phím 1-4 trước khi lồng mở`);
+    sspCards.forEach(c => setElClass(c, 'selected', c.dataset.skill === mySeekerSkill));
+  }
+
+  // Hệ thống 4 Kỹ Năng của Người Bắt thường (chạy nhanh / tàng hình / đặt bẫy / nhìn xuyên thấu)
   const isSeekerPlaying = (me.role === 'seeker' && gamePhase === 'playing');
-  const hasBoostSkill = (isSeekerPlaying && !isFinalMinute && !isHiddenChar);
-  const isBoosting = (hasBoostSkill && (me.boostTimer || 0) > 0);
-  const boostReady = (hasBoostSkill && !isStunned && !isBoosting && ((me.boostCd || 0) <= 0));
-  const showBoostBadge = hasBoostSkill || (isSeekerPlaying && isFinalMinute);
+  const isNormalSeekerPlaying = (isSeekerPlaying && !isHiddenChar);
+  const isBoosting = (isNormalSeekerPlaying && mySeekerSkill === 'boost' && !isFinalMinute && (me.boostTimer || 0) > 0);
+  const isSeekerInvisOn = (isNormalSeekerPlaying && (me.seekerInvis || 0) > 0);
+  const isSeekerXrayOn = (isNormalSeekerPlaying && (me.seekerXray || 0) > 0);
+
+  let skHasBtn = false, skReady = false, skActive = false, skFinalOnly = false;
+  let skBadgeText = '', skPromptText = '', skMobHtml = '';
+  if (isNormalSeekerPlaying) {
+    if (mySeekerSkill === 'boost') {
+      if (isFinalMinute) {
+        skFinalOnly = true;
+        skBadgeText = '🔥 TỐC ĐỘ PHÚT CUỐI';
+      } else {
+        skHasBtn = true;
+        skActive = isBoosting;
+        skReady = (!isStunned && !isBoosting && (me.boostCd || 0) <= 0);
+        skBadgeText = isBoosting ? `⚡ TĂNG TỐC: ${me.boostTimer.toFixed(1)}s` : (skReady ? '⚡ TĂNG TỐC: SẴN SÀNG [SHIFT]' : `⚡ Tăng tốc: ${me.boostCd}s`);
+        skPromptText = '⚡ Nhấn SHIFT để TĂNG TỐC!';
+        skMobHtml = isBoosting ? `⚡<br>${me.boostTimer.toFixed(1)}s` : (skReady ? '⚡<br>TĂNG' : `⚡<br>${me.boostCd}s`);
+      }
+    } else if (mySeekerSkill === 'invis') {
+      skHasBtn = true;
+      skActive = isSeekerInvisOn;
+      skReady = (!isStunned && !isSeekerInvisOn && (me.seekerInvisCd || 0) <= 0);
+      skBadgeText = isSeekerInvisOn ? `👻 TÀNG HÌNH: ${me.seekerInvis.toFixed(1)}s` : (skReady ? '👻 TÀNG HÌNH: SẴN SÀNG [SHIFT]' : `👻 Tàng hình: ${me.seekerInvisCd}s`);
+      skPromptText = `👻 Nhấn SHIFT để TÀNG HÌNH (${SEEKER_INVIS_DURATION}s)!`;
+      skMobHtml = isSeekerInvisOn ? `👻<br>${me.seekerInvis.toFixed(1)}s` : (skReady ? '👻<br>ẨN' : `👻<br>${me.seekerInvisCd}s`);
+    } else if (mySeekerSkill === 'trap') {
+      const remTraps = Math.max(0, typeof me.trapCount === 'number' ? me.trapCount : SEEKER_TRAP_MAX_COUNT);
+      skHasBtn = true;
+      skReady = (!isStunned && remTraps > 0);
+      skBadgeText = remTraps > 0 ? `🪤 ĐẶT BẪY: ${remTraps}/${SEEKER_TRAP_MAX_COUNT} [SHIFT]` : `🪤 HẾT BẪY (0/${SEEKER_TRAP_MAX_COUNT})`;
+      skPromptText = `🪤 Nhấn SHIFT để ĐẶT BẪY TÀNG HÌNH (còn ${remTraps})!`;
+      skMobHtml = `🪤<br>BẪY (${remTraps})`;
+    } else if (mySeekerSkill === 'xray') {
+      skHasBtn = true;
+      skActive = isSeekerXrayOn;
+      skReady = (!isStunned && !isSeekerXrayOn && (me.seekerXrayCd || 0) <= 0);
+      skBadgeText = isSeekerXrayOn ? `👁️ XUYÊN THẤU: ${me.seekerXray.toFixed(1)}s` : (skReady ? '👁️ XUYÊN THẤU: SẴN SÀNG [SHIFT]' : `👁️ Xuyên thấu: ${me.seekerXrayCd}s`);
+      skPromptText = `👁️ Nhấn SHIFT để NHÌN XUYÊN THẤU (${SEEKER_XRAY_DURATION}s)!`;
+      skMobHtml = isSeekerXrayOn ? `👁️<br>${me.seekerXray.toFixed(1)}s` : (skReady ? '👁️<br>SOI' : `👁️<br>${me.seekerXrayCd}s`);
+    }
+  } else if (isSeekerPlaying && isFinalMinute) {
+    skFinalOnly = true;
+    skBadgeText = '🔥 TỐC ĐỘ PHÚT CUỐI';
+  }
+  const showSkillBadge = skHasBtn || skFinalOnly;
 
   setElClass(boostVignette, 'hidden', !isBoosting);
-  setElClass(hudBoostBadge, 'hidden', !showBoostBadge);
-  setElClass(hudBoostBadge, 'ready', boostReady);
-  setElClass(hudBoostBadge, 'active-boost', isBoosting);
-  setElClass(hudBoostBadge, 'final-speed', isSeekerPlaying && isFinalMinute);
-  if (showBoostBadge) {
-    if (isFinalMinute) setElText(hudBoostBadge, '🔥 TỐC ĐỘ PHÚT CUỐI');
-    else if (isBoosting) setElText(hudBoostBadge, `⚡ TĂNG TỐC: ${me.boostTimer.toFixed(1)}s`);
-    else if (boostReady) setElText(hudBoostBadge, '⚡ TĂNG TỐC: SẴN SÀNG [SHIFT]');
-    else setElText(hudBoostBadge, `⚡ Tăng tốc: ${me.boostCd}s`);
-  }
+  setElClass(seekerInvisVignette, 'hidden', !isSeekerInvisOn);
+  setElClass(hudBoostBadge, 'hidden', !showSkillBadge);
+  setElClass(hudBoostBadge, 'ready', skReady);
+  setElClass(hudBoostBadge, 'active-boost', skActive);
+  setElClass(hudBoostBadge, 'final-speed', skFinalOnly);
+  setElClass(hudBoostBadge, 'skill-invis', isNormalSeekerPlaying && mySeekerSkill === 'invis');
+  setElClass(hudBoostBadge, 'skill-trap', isNormalSeekerPlaying && mySeekerSkill === 'trap');
+  setElClass(hudBoostBadge, 'skill-xray', isNormalSeekerPlaying && mySeekerSkill === 'xray');
+  if (showSkillBadge) setElText(hudBoostBadge, skBadgeText);
 
-  setElClass(btnMobileBoost, 'hidden', !hasBoostSkill);
+  setElClass(btnMobileBoost, 'hidden', !skHasBtn);
   setElClass(btnMobileBoost, 'with-secret', false);
-  setElClass(btnMobileBoost, 'ready', boostReady);
-  setElClass(btnMobileBoost, 'active-boost', isBoosting);
-  if (hasBoostSkill) {
-    if (isBoosting) setElHtml(btnMobileBoost, `⚡<br>${me.boostTimer.toFixed(1)}s`);
-    else if (boostReady) setElHtml(btnMobileBoost, '⚡<br>TĂNG');
-    else setElHtml(btnMobileBoost, `⚡<br>${me.boostCd}s`);
-  }
+  setElClass(btnMobileBoost, 'ready', skReady);
+  setElClass(btnMobileBoost, 'active-boost', skActive);
+  setElClass(btnMobileBoost, 'skill-invis', isNormalSeekerPlaying && mySeekerSkill === 'invis');
+  setElClass(btnMobileBoost, 'skill-trap', isNormalSeekerPlaying && mySeekerSkill === 'trap');
+  setElClass(btnMobileBoost, 'skill-xray', isNormalSeekerPlaying && mySeekerSkill === 'xray');
+  if (skHasBtn) setElHtml(btnMobileBoost, skMobHtml);
 
   const curX = localPlayer.initialized ? localPlayer.x : me.x, curY = localPlayer.initialized ? localPlayer.y : me.y;
   const inMystery = !!(me.role === 'hider' && me.inMysteryRoom);
@@ -2936,7 +3241,11 @@ function updateHUD() {
   setElClass(flashPrompt, 'hidden', !(showFlashlightHud && me.hasItem && !inMystery && !isTouchDevice));
   setElClass(blasterPrompt, 'hidden', !(blasterReady && !inMystery && !isTouchDevice));
   setElClass(shadePrompt, 'hidden', !(shadeReady && !inMystery && !isTouchDevice));
-  setElClass(boostPrompt, 'hidden', !(boostReady && !isTouchDevice));
+  setElClass(boostPrompt, 'hidden', !(skReady && !isTouchDevice));
+  setElClass(boostPrompt, 'skill-invis', isNormalSeekerPlaying && mySeekerSkill === 'invis');
+  setElClass(boostPrompt, 'skill-trap', isNormalSeekerPlaying && mySeekerSkill === 'trap');
+  setElClass(boostPrompt, 'skill-xray', isNormalSeekerPlaying && mySeekerSkill === 'xray');
+  if (skReady) setElText(boostPrompt, skPromptText);
 
   // Gợi ý tương tác sự kiện (Sửa Máy Phát Điện / Máy Phát Tín Hiệu / Cánh Cửa Bí Ẩn / Cửa Phán Xét)
   setElClass(interactPrompt, 'hidden', !(evAction && !isTouchDevice));
@@ -3112,6 +3421,7 @@ function drawMinimap(mePos, meObj) {
   }
 
   const seekerXrayPulse = (meObj && meObj.role === 'seeker' && isFinalMinute && xrayActive);
+  const seekerSkillXray = !!(meObj && meObj.role === 'seeker' && (meObj.seekerXray || 0) > 0);
   const myLuckyVision = !!(meObj && (meObj.luckyVision || 0) > 0);
   const edgeMarkers = [];
   const maxRadarPx = (w * 0.46);
@@ -3166,14 +3476,45 @@ function drawMinimap(mePos, meObj) {
     }
   }
 
+  // Bẫy tàng hình trên bản đồ (CHỈ Người Bắt mới thấy bẫy!)
+  if (meObj && meObj.role === 'seeker' && gamePhase === 'playing' && renderTraps.length > 0) {
+    renderTraps.forEach(tr => {
+      const tx = (tr.x / TILE_SIZE) * cell;
+      const ty = (tr.y / TILE_SIZE) * cell;
+      const sz = cell * 0.52;
+      mctx.fillStyle = '#f43f5e';
+      mctx.strokeStyle = '#ffe4e6';
+      mctx.lineWidth = Math.max(0.5, cell * 0.14);
+      mctx.beginPath();
+      mctx.moveTo(tx, ty - sz);
+      mctx.lineTo(tx + sz, ty);
+      mctx.lineTo(tx, ty + sz);
+      mctx.lineTo(tx - sz, ty);
+      mctx.closePath();
+      mctx.fill();
+      mctx.stroke();
+    });
+  }
+
   renderPlayers.forEach(p => {
     if (p.id === myId || p.status === 'eliminated' || p.inMysteryRoom) return;
-    const pInvis = ((p.cloakTimer || 0) > 0) || ((p.luckyInvis || 0) > 0 && p.status !== 'jailed');
+    const isFellowSeeker = !!(meObj && meObj.role === 'seeker' && p.role === 'seeker');
+    const pInvis = ((p.cloakTimer || 0) > 0) || (!isFellowSeeker && (((p.luckyInvis || 0) > 0 && p.status !== 'jailed') || (p.seekerInvis || 0) > 0));
     if (pInvis) return; // Tàng hình ẩn hoàn toàn khỏi bản đồ
 
     const sp = smoothPlayers[p.id] || p;
     const sx = (sp.x / TILE_SIZE) * cell;
     const sy = (sp.y / TILE_SIZE) * cell;
+
+    if (isFellowSeeker) {
+      mctx.fillStyle = '#fb7185';
+      mctx.strokeStyle = '#ffffff';
+      mctx.lineWidth = Math.max(0.5, cell * 0.15);
+      mctx.beginPath();
+      mctx.arc(sx, sy, cell * 0.56, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.stroke();
+    }
 
     if (p.status === 'jailed') {
       mctx.fillStyle = p.lockTimer > 0 ? '#ff9f1c' : '#4ade80';
@@ -3182,27 +3523,28 @@ function drawMinimap(mePos, meObj) {
       mctx.fill();
     }
 
-    const isExposed = ((p.luckyExposed || 0) > 0 && (p.role === 'seeker' || p.status === 'alive'));
+    const isTrapExposed = ((p.trapExposed || 0) > 0 && p.role === 'hider' && p.status === 'alive');
+    const isExposed = ((p.luckyExposed || 0) > 0 && (p.role === 'seeker' || p.status === 'alive')) || isTrapExposed;
     const isOppVision = myLuckyVision && (
       (meObj.role === 'seeker' && p.role === 'hider' && p.status === 'alive') ||
       (meObj.role === 'hider' && p.role === 'seeker')
     );
-    const isNormalXray = (seekerXrayPulse && p.role === 'hider' && p.status === 'alive');
+    const isNormalXray = ((seekerXrayPulse || seekerSkillXray) && p.role === 'hider' && p.status === 'alive');
 
     if (isExposed || isOppVision || isNormalXray) {
-      const dotCol = isExposed ? '#ffb703' : (isOppVision && p.role === 'seeker' ? '#38bdf8' : '#ff2a3c');
+      const dotCol = isTrapExposed ? '#ff2a48' : (isExposed ? '#ffb703' : (isOppVision && p.role === 'seeker' ? '#38bdf8' : '#ff2a3c'));
       const proj = projectToRadar(sp.x, sp.y);
       if (proj.dist <= maxRadarPx - 2) {
         mctx.fillStyle = dotCol;
         mctx.beginPath();
         mctx.arc(sx, sy, cell * 0.56, 0, Math.PI * 2);
         mctx.fill();
-        if (isExposed) {
+        if (isExposed || seekerSkillXray) {
           mctx.strokeStyle = '#ffffff';
           mctx.lineWidth = Math.max(0.45, cell * 0.14);
           mctx.stroke();
         }
-      } else if (isExposed || isOppVision) {
+      } else if (isExposed || isOppVision || seekerSkillXray) {
         edgeMarkers.push({ rx: proj.rx, ry: proj.ry, dist: proj.dist, color: dotCol, stroke: '#ffffff', shape: 'circle' });
       }
     }
@@ -3265,6 +3607,7 @@ let lastFrameTime = performance.now();
 let lastMinimapDrawMs = 0;
 const activeItemIds = new Set();
 const activePlayerIds = new Set();
+const activeTrapIds = new Set();
 
 function animate(now) {
   requestAnimationFrame(animate);
@@ -3455,6 +3798,31 @@ function animate(now) {
     mesh.userData.fl.rotation.y = t * 2.2; mesh.userData.fl.position.y = 0.65 + Math.sin(t * 3.5) * 0.12;
   });
   for (const id in groundItemMeshes) if (!activeItemIds.has(id)) { scene.remove(groundItemMeshes[id]); delete groundItemMeshes[id]; }
+
+  // Hiển thị bẫy 3D tàng hình (CHỈ Người Bắt mới nhìn thấy bẫy; Người Chạy hoàn toàn không thấy!)
+  activeTrapIds.clear();
+  const showTrapsToMe = !!(meObj && meObj.role === 'seeker' && gamePhase === 'playing');
+  if (showTrapsToMe && renderTraps.length > 0) {
+    renderTraps.forEach(tr => {
+      activeTrapIds.add(tr.id);
+      let mesh = trapMeshes[tr.id];
+      if (!mesh) { mesh = createSeekerTrapMesh(); scene.add(mesh); trapMeshes[tr.id] = mesh; }
+      mesh.visible = true;
+      mesh.position.set(tr.x * WORLD_SCALE, 0, tr.y * WORLD_SCALE);
+      const ud = mesh.userData;
+      const pulse = 1 + Math.sin(t * 5.2) * 0.12;
+      ud.floorRing.scale.set(pulse, pulse, 1);
+      ud.floorRing.rotation.z = t * 1.1;
+      ud.coreMat.opacity = 0.65 + Math.sin(t * 6.5) * 0.25;
+    });
+  }
+  for (const id in trapMeshes) {
+    if (!activeTrapIds.has(id)) {
+      scene.remove(trapMeshes[id]);
+      disposeObject3D(trapMeshes[id]);
+      delete trapMeshes[id];
+    }
+  }
 
   // Hiển thị & xoay khối Lucky Block 3D trên bản đồ (dùng luckyBlockLight cố định -> không khựng shader)
   if (renderLuckyBlock && gamePhase === 'playing') {
@@ -3679,6 +4047,7 @@ function animate(now) {
   }
 
   const seekerXrayPulseOn = !!(meObj && meObj.role === 'seeker' && isFinalMinute && xrayActive);
+  const mySeekerXrayOn = !!(meObj && meObj.role === 'seeker' && (meObj.seekerXray || 0) > 0);
   const myLuckyVisionOn = !!(meObj && (meObj.luckyVision || 0) > 0);
   xraySilhouetteMat.opacity = 0.48 + Math.sin(t * 10) * 0.18;
   exposedSilhouetteMat.opacity = 0.58 + Math.sin(t * 12) * 0.20;
@@ -3690,15 +4059,19 @@ function animate(now) {
   activePlayerIds.clear();
   const viewerX = localPlayer.initialized ? localPlayer.x : (meObj ? meObj.x : 0);
   const viewerY = localPlayer.initialized ? localPlayer.y : (meObj ? meObj.y : 0);
-  let seekerLightPos = null, seekerLightTheme = 'normal';
+  const seekerLightList = [];
 
   renderPlayers.forEach(p => {
     activePlayerIds.add(p.id);
-    const pInvis = !!p.inMysteryRoom || ((p.cloakTimer || 0) > 0) || ((p.luckyInvis || 0) > 0 && p.status !== 'eliminated' && p.status !== 'jailed');
+    const isFellowSeeker = !!(meObj && meObj.role === 'seeker' && p.role === 'seeker');
+    const pHideLight = ((p.seekerInvis || 0) > 0) || ((p.luckyInvis || 0) > 0 && p.status !== 'eliminated' && p.status !== 'jailed');
+    const pInvisToMe = !!p.inMysteryRoom || ((p.cloakTimer || 0) > 0) || (!isFellowSeeker && pHideLight);
     if (p.id === myId) {
       if (playerMeshes[p.id]) playerMeshes[p.id].mesh.visible = false;
       // Nếu Người Bắt đang tàng hình -> giấu luôn ánh sáng!
-      if (p.role === 'seeker' && localPlayer.initialized && !pInvis) { seekerLightPos = { x: localPlayer.x, y: localPlayer.y }; seekerLightTheme = p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal'); }
+      if (p.role === 'seeker' && localPlayer.initialized && !pHideLight) {
+        seekerLightList.push({ x: localPlayer.x, y: localPlayer.y, theme: p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal') });
+      }
       return;
     }
     const sp = smoothPlayers[p.id] || { x: p.x, y: p.y, yaw: p.yaw };
@@ -3706,10 +4079,12 @@ function animate(now) {
     else { sp.x += (p.x - sp.x) * smoothAlpha; sp.y += (p.y - sp.y) * smoothAlpha; }
     let dyaw = p.yaw - sp.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
     sp.yaw += dyaw * smoothAlpha; smoothPlayers[p.id] = sp;
-    if (p.role === 'seeker' && !pInvis) { seekerLightPos = { x: sp.x, y: sp.y }; seekerLightTheme = p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal'); }
+    if (p.role === 'seeker' && !pHideLight) {
+      seekerLightList.push({ x: sp.x, y: sp.y, theme: p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal') });
+    }
 
     const entry = syncPlayerMesh3D(p);
-    const visibleInWorld = (p.status !== 'eliminated' && !pInvis);
+    const visibleInWorld = (p.status !== 'eliminated' && !pInvisToMe);
     entry.mesh.visible = visibleInWorld;
     if (visibleInWorld) {
       entry.mesh.position.set(sp.x * WORLD_SCALE, 0, sp.y * WORLD_SCALE); entry.mesh.rotation.y = sp.yaw;
@@ -3735,20 +4110,21 @@ function animate(now) {
           const src = p.stunSource || 'sans';
           if (ud.stunEffectGroup.userData.lastSource !== src) {
             ud.stunEffectGroup.userData.lastSource = src;
-            ud.stunEffectGroup.userData.rMat1.color.setHex(src === 'knight' ? 0xa78bfa : 0x38bdf8);
-            ud.stunEffectGroup.userData.rMat2.color.setHex(src === 'knight' ? 0xf5f3ff : 0xe0f2fe);
+            ud.stunEffectGroup.userData.rMat1.color.setHex(src === 'knight' ? 0xa78bfa : (src === 'trap' ? 0xf43f5e : 0x38bdf8));
+            ud.stunEffectGroup.userData.rMat2.color.setHex(src === 'knight' ? 0xf5f3ff : (src === 'trap' ? 0xffe4e6 : 0xe0f2fe));
           }
           ud.stunEffectGroup.userData.ring1.rotation.z += dt * 5.2;
           ud.stunEffectGroup.userData.ring2.rotation.z -= dt * 6.4;
         }
       }
 
-      const isExposedToAll = ((p.luckyExposed || 0) > 0 && (p.role === 'seeker' || p.status === 'alive'));
+      const isTrapExposed = ((p.trapExposed || 0) > 0 && p.role === 'hider' && p.status === 'alive');
+      const isExposedToAll = ((p.luckyExposed || 0) > 0 && (p.role === 'seeker' || p.status === 'alive')) || isTrapExposed;
       const isLuckyEnemySeen = myLuckyVisionOn && (
         (meObj.role === 'seeker' && p.role === 'hider' && p.status === 'alive') ||
         (meObj.role === 'hider' && p.role === 'seeker')
       );
-      const showXrayForThis = isExposedToAll || isLuckyEnemySeen || (seekerXrayPulseOn && p.role === 'hider' && p.status === 'alive');
+      const showXrayForThis = isExposedToAll || isLuckyEnemySeen || ((seekerXrayPulseOn || mySeekerXrayOn) && p.role === 'hider' && p.status === 'alive');
       if (ud.xrayGroup) {
         ud.xrayGroup.visible = showXrayForThis;
         if (showXrayForThis) setXrayGroupMaterial(ud.xrayGroup, isExposedToAll ? exposedSilhouetteMat : xraySilhouetteMat);
@@ -3771,16 +4147,20 @@ function animate(now) {
     }
   });
 
-  if (seekerLightPos && gamePhase !== 'ended') {
-    const lightHex = seekerLightTheme === 'sans' ? 0x1e9eff : (seekerLightTheme === 'knight' ? 0x8b6dff : 0xff1a24);
-    seekerRedLight.color.setHex(lightHex);
-    seekerRedLight.position.set(seekerLightPos.x * WORLD_SCALE, 1.85, seekerLightPos.y * WORLD_SCALE);
-    const isSpecial = (seekerLightTheme !== 'normal');
-    const baseInt = (meObj && meObj.role === 'seeker') ? (isSpecial ? 1.78 : 1.45) : (isSpecial ? 4.1 : 3.4);
-    seekerRedLight.intensity = baseInt + Math.sin(t * 5.5) * 0.5;
-  } else if (seekerRedLight.intensity !== 0) {
-    seekerRedLight.intensity = 0;
-    seekerRedLight.position.set(0, -100, 0);
+  for (let li = 0; li < seekerRedLights.length; li++) {
+    const sl = seekerRedLights[li];
+    const info = (gamePhase !== 'ended') ? seekerLightList[li] : null;
+    if (info) {
+      const lightHex = info.theme === 'sans' ? 0x1e9eff : (info.theme === 'knight' ? 0x8b6dff : 0xff1a24);
+      sl.color.setHex(lightHex);
+      sl.position.set(info.x * WORLD_SCALE, 1.85, info.y * WORLD_SCALE);
+      const isSpecial = (info.theme !== 'normal');
+      const baseInt = (meObj && meObj.role === 'seeker') ? (isSpecial ? 1.78 : 1.45) : (isSpecial ? 4.1 : 3.4);
+      sl.intensity = baseInt + Math.sin(t * 5.5 + li * 1.4) * 0.5;
+    } else if (sl.intensity !== 0) {
+      sl.intensity = 0;
+      sl.position.set(0, -100, 0);
+    }
   }
 
   for (const id in playerMeshes) if (!activePlayerIds.has(id)) { disposeNameTag(playerMeshes[id].nameTag); scene.remove(playerMeshes[id].mesh); delete playerMeshes[id]; }

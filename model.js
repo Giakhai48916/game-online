@@ -3222,3 +3222,61 @@ function buildJudgementHall3D() {
   };
   return root;
 }
+
+// Bẫy tàng hình của Người Bắt (chỉ Người Bắt nhìn thấy, Người Chạy không thể thấy!)
+// Dùng MeshBasic / Standard nhẹ & 0 PointLight để không biên dịch lại shader
+function createSeekerTrapMesh() {
+  const g = new THREE.Group();
+
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: 0x3b1219, roughness: 0.35, metalness: 0.72, transparent: true, opacity: 0.90
+  });
+  const jawMat = new THREE.MeshStandardMaterial({
+    color: 0xd1d5db, roughness: 0.25, metalness: 0.85, transparent: true, opacity: 0.92
+  });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xff2a48, transparent: true, opacity: 0.88, fog: false
+  });
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xff3b5c, transparent: true, opacity: 0.62, side: THREE.DoubleSide,
+    depthWrite: false, blending: THREE.AdditiveBlending, fog: false
+  });
+
+  // Đế đĩa bẫy kẹp thép
+  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.64, 0.07, 16), metalMat);
+  basePlate.position.y = 0.04;
+  g.add(basePlate);
+
+  // Vòng kẹp hai bên + răng cưa sắc bén
+  const jawRim = new THREE.Mesh(new THREE.TorusGeometry(0.50, 0.055, 8, 20), jawMat);
+  jawRim.rotation.x = Math.PI / 2;
+  jawRim.position.y = 0.11;
+  g.add(jawRim);
+
+  const toothGeo = new THREE.ConeGeometry(0.055, 0.17, 5);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const tooth = new THREE.Mesh(toothGeo, jawMat);
+    tooth.position.set(Math.cos(a) * 0.48, 0.20, Math.sin(a) * 0.48);
+    g.add(tooth);
+  }
+
+  // Tâm cảm biến phát sáng đỏ
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.22, 0.09, 14), coreMat);
+  core.position.y = 0.09;
+  g.add(core);
+
+  // Vòng aura cảnh báo trên sàn (chỉ hiện cho Người Bắt)
+  const floorRing = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.94, 24), ringMat);
+  floorRing.rotation.x = -Math.PI / 2;
+  floorRing.position.y = 0.03;
+  g.add(floorRing);
+
+  // Nhãn mini nổi để Người Bắt dễ thấy từ xa qua hành lang
+  const badge = createNameTagSprite('🪤 BẪY', '#fda4af', 1.15, 0.30);
+  badge.position.set(0, 0.92, 0);
+  g.add(badge);
+
+  g.userData = { core, coreMat, floorRing, ringMat, badge };
+  return g;
+}

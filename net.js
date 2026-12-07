@@ -55,6 +55,13 @@
         if (p.inMysteryRoom) c.mr = 1;
         if (p.hasCloakSkill) c.hc = 1;
         if (p.cloakTimer) c.ct = p.cloakTimer;
+        if (p.seekerSkill && p.seekerSkill !== 'boost') c.ssk = p.seekerSkill;
+        if (p.seekerInvis) c.si = p.seekerInvis;
+        if (p.seekerInvisCd) c.sic = p.seekerInvisCd;
+        if (p.seekerXray) c.sx = p.seekerXray;
+        if (p.seekerXrayCd) c.sxc = p.seekerXrayCd;
+        if (p.role === 'seeker' && typeof p.trapCount === 'number') c.tc = p.trapCount;
+        if (p.trapExposed) c.te = p.trapExposed;
         return c;
       })
     };
@@ -64,6 +71,7 @@
     if (pkt.items && pkt.items.length) out.it = pkt.items;
     if (pkt.luckyBlock) out.lb = pkt.luckyBlock;
     if (pkt.activeEvent) out.ev = pkt.activeEvent;
+    if (pkt.traps && pkt.traps.length) out.tr = pkt.traps;
     if (typeof pkt._s === 'number') out._s = pkt._s;
     return out;
   }
@@ -82,6 +90,7 @@
       items: raw.it || [],
       luckyBlock: raw.lb || null,
       activeEvent: raw.ev || null,
+      traps: raw.tr || [],
       players: (raw.pl || []).map(c => ({
         id: c.i,
         name: c.n,
@@ -114,7 +123,14 @@
         moving: !!c.mv,
         inMysteryRoom: !!c.mr,
         hasCloakSkill: !!c.hc,
-        cloakTimer: c.ct || 0
+        cloakTimer: c.ct || 0,
+        seekerSkill: c.ssk || 'boost',
+        seekerInvis: c.si || 0,
+        seekerInvisCd: c.sic || 0,
+        seekerXray: c.sx || 0,
+        seekerXrayCd: c.sxc || 0,
+        trapCount: typeof c.tc === 'number' ? c.tc : 5,
+        trapExposed: c.te || 0
       }))
     };
   }
@@ -739,7 +755,7 @@
           // NEVER overwrite guests[gid].brokerIdx with a discarded broker!
           if (guests[gid].brokerIdx === brokerIdx) {
             guests[gid].lastSeenMs = Date.now();
-            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 18 } });
+            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 19 } });
             if (cb.onGuestResync) cb.onGuestResync(gid);
           }
           return;
@@ -770,7 +786,7 @@
         publishToGuestBroker(g, {
           hs: hostSessionId,
           k: 'welcome',
-          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 18 }
+          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 19 }
         });
         updateHostBadge();
         cb.onGuestJoined && cb.onGuestJoined(gid, joinInfo);
