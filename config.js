@@ -68,7 +68,7 @@ const PLAYER_RADIUS = 15;
 const PREP_DURATION = 15;
 const FINAL_MINUTE_SEC = 60;
 const XRAY_CYCLE_SEC = XRAY_ON_SEC + XRAY_OFF_SEC;
-const GAME_VERSION = 19;
+const GAME_VERSION = 20;
 const ROOM_PREFIX = 'br35-';
 
 const SKINS = [
@@ -142,6 +142,7 @@ function createRtcConfig(forceRelay = false) {
   return {
     iceServers: getActiveIceServers(),
     iceTransportPolicy: (forceRelay && CUSTOM_TURN_SERVERS.length > 0) ? 'relay' : 'all',
+    iceCandidatePoolSize: 4,
     bundlePolicy: 'max-bundle'
   };
 }

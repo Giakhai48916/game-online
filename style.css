@@ -1603,3 +1603,23 @@ input[type="range"] { width: 100%; accent-color: #e3c852; height: 24px; cursor: 
   .ssp-name { font-size: 0.70rem; }
   .ssp-desc { font-size: 0.58rem; }
 }
+
+/* Hiển thị chế độ mạng (P2P / Relay) & ping trực tiếp khi chơi */
+#hud-net-ping {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  border-color: #4ade80;
+  color: #86efac;
+  background: rgba(14, 38, 22, 0.88);
+}
+#hud-net-ping.ping-mid {
+  border-color: #facc15;
+  color: #fef08a;
+  background: rgba(48, 36, 10, 0.90);
+}
+#hud-net-ping.ping-high {
+  border-color: #ff6b6b;
+  color: #fecaca;
+  background: rgba(68, 16, 20, 0.92);
+}
