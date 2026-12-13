@@ -68,7 +68,7 @@ const PLAYER_RADIUS = 15;
 const PREP_DURATION = 15;
 const FINAL_MINUTE_SEC = 60;
 const XRAY_CYCLE_SEC = XRAY_ON_SEC + XRAY_OFF_SEC;
-const GAME_VERSION = 20;
+const GAME_VERSION = 21;
 const ROOM_PREFIX = 'br35-';
 
 const SKINS = [
