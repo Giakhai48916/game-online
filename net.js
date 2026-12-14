@@ -18,6 +18,10 @@
     return (prefix || 'p') + a + b;
   }
 
+  function monoNow() {
+    return Math.round(performance.now());
+  }
+
   // --------------------------------------------------------------------------
   // Compact wire codec for high-frequency gameState packets (~65% smaller)
   // --------------------------------------------------------------------------
@@ -35,6 +39,10 @@
           st: p.status === 'alive' ? 0 : (p.status === 'jailed' ? 1 : (p.status === 'seeking' ? 2 : 3)),
           hr: p.hearts
         };
+        const vx = p.vx ? Math.round(p.vx) : 0;
+        const vy = p.vy ? Math.round(p.vy) : 0;
+        if (vx) c.vx = vx;
+        if (vy) c.vy = vy;
         if (p.secretChar) c.sc = p.secretChar;
         if (p.sansActive) c.sa = 1;
         if (p.knightActive) c.ka = 1;
@@ -65,6 +73,7 @@
         return c;
       })
     };
+    if (typeof pkt.st === 'number' && isFinite(pkt.st)) out.st = Math.round(pkt.st);
     if (pkt.isFinalMinute) out.fm = 1;
     if (pkt.xrayActive) out.xa = 1;
     if (pkt.xrayCountdown) out.xc = pkt.xrayCountdown;
@@ -82,6 +91,7 @@
     return {
       type: 'gameState',
       _s: raw._s,
+      st: typeof raw.st === 'number' ? raw.st : null,
       phase: raw.ph,
       timer: raw.tm,
       isFinalMinute: !!raw.fm,
@@ -101,6 +111,8 @@
         secretChar: c.sc || null,
         x: c.x,
         y: c.y,
+        vx: typeof c.vx === 'number' ? c.vx : 0,
+        vy: typeof c.vy === 'number' ? c.vy : 0,
         yaw: c.yw,
         tpSeq: c.tp,
         role: c.rl === 1 ? 'seeker' : 'hider',
@@ -427,8 +439,11 @@
           }
           const payloadStr = textDec.decode(body.subarray(pStart));
           if (this.handlers.onMessage) this.handlers.onMessage(topic, payloadStr, this);
+        } else if (pktType === 9) {
+          // SUBACK
+          if (this.handlers.onSubAck) this.handlers.onSubAck(this);
         }
-        // SUBACK (9) / PINGRESP (13) already cleared pongTimer & updated lastRxMs
+        // PINGRESP (13) already cleared pongTimer & updated lastRxMs
       }
     }
 
@@ -474,7 +489,10 @@
   // Allow test hooks to simulate blocked WebRTC (e.g. iOS mDNS / Symmetric NAT)
   const BRNet = {
     forceRelayForTest: false,
-    disablePeerJsFallback: false
+    disablePeerJsFallback: false,
+    nowMs: monoNow,
+    packPacket,
+    unpackPacket
   };
 
   // --------------------------------------------------------------------------
@@ -490,7 +508,7 @@
 
     const brokerUrls = (typeof WSS_RELAY_BROKERS !== 'undefined' && Array.isArray(WSS_RELAY_BROKERS))
       ? WSS_RELAY_BROKERS
-      : ['wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/'];
+      : ['wss://mqtt-dashboard.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/'];
 
     let destroyed = false;
     let readyFired = false;
@@ -565,6 +583,8 @@
     function cleanupGuestRtc(g) {
       if (g.p2pTimer) { clearTimeout(g.p2pTimer); g.p2pTimer = null; }
       if (g.iceDropTimer) { clearTimeout(g.iceDropTimer); g.iceDropTimer = null; }
+      if (g.outIceTimer) { clearTimeout(g.outIceTimer); g.outIceTimer = null; }
+      g.outIceBatch = [];
       if (g.relDc) {
         try { g.relDc.onopen = g.relDc.onmessage = g.relDc.onclose = g.relDc.onerror = null; g.relDc.close(); } catch (e) {}
         g.relDc = null;
@@ -623,6 +643,7 @@
 
       if (sig.kind === 'offer' && sig.sdp) {
         const gen = typeof sig.gen === 'number' ? sig.gen : 0;
+        if (g.pc && gen === g.p2pGen) return;
         const retainedEarly = [];
         if (g.earlyIceQueue && g.earlyIceQueue.length) {
           for (let ei = 0; ei < g.earlyIceQueue.length; ei++) {
@@ -641,13 +662,36 @@
         g.pc = pc;
         g.iceQueue = retainedEarly;
         g.remoteSet = false;
+        g.outIceBatch = [];
 
-        g.p2pTimer = setTimeout(() => {
-          g.p2pTimer = null;
-          if (guests[g.id] === g && g.mode !== 'p2p') {
-            cleanupGuestRtc(g);
+        function flushHostIceBatch() {
+          if (g.outIceTimer) { clearTimeout(g.outIceTimer); g.outIceTimer = null; }
+          if (destroyed || guests[g.id] !== g || g.pc !== pc || !g.outIceBatch || g.outIceBatch.length === 0) {
+            if (g.outIceBatch) g.outIceBatch = [];
+            return;
           }
-        }, 12000);
+          const batch = g.outIceBatch;
+          g.outIceBatch = [];
+          if (batch.length === 1) {
+            publishToGuestBroker(g, { hs: hostSessionId, k: 'sig', p: { kind: 'ice', gen: g.p2pGen, cand: batch[0] } });
+          } else {
+            publishToGuestBroker(g, { hs: hostSessionId, k: 'sig', p: { kind: 'iceBatch', gen: g.p2pGen, cands: batch } });
+          }
+        }
+
+        function armHostP2pTimeout(ms, allowGrace) {
+          if (g.p2pTimer) clearTimeout(g.p2pTimer);
+          g.p2pTimer = setTimeout(() => {
+            g.p2pTimer = null;
+            if (guests[g.id] !== g || g.mode === 'p2p' || g.pc !== pc) return;
+            if (allowGrace && (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed')) {
+              armHostP2pTimeout(3500, false);
+              return;
+            }
+            cleanupGuestRtc(g);
+          }, ms);
+        }
+        armHostP2pTimeout(15000, true);
 
         pc.onicecandidate = (ev) => {
           if (destroyed || guests[g.id] !== g || g.pc !== pc) return;
@@ -657,7 +701,14 @@
               sdpMid: ev.candidate.sdpMid,
               sdpMLineIndex: ev.candidate.sdpMLineIndex
             };
-            publishToGuestBroker(g, { hs: hostSessionId, k: 'sig', p: { kind: 'ice', gen: g.p2pGen, cand: cObj } });
+            g.outIceBatch.push(cObj);
+            if (g.outIceBatch.length >= 6) {
+              flushHostIceBatch();
+            } else if (!g.outIceTimer) {
+              g.outIceTimer = setTimeout(flushHostIceBatch, 35);
+            }
+          } else {
+            flushHostIceBatch();
           }
         };
 
@@ -694,7 +745,7 @@
                 if (g.p2pTimer) { clearTimeout(g.p2pTimer); g.p2pTimer = null; }
                 g.mode = 'p2p';
                 g.lastSeenMs = Date.now();
-                sendOnDc(dc, { _sys: 'p2p_ack' }, 0);
+                sendOnDc(dc, { _sys: 'p2p_ack', st: monoNow() }, 0);
                 cb.onTransportChange && cb.onTransportChange(g.id, 'p2p');
                 updateHostBadge();
                 return;
@@ -704,7 +755,10 @@
                 if (typeof obj.rtt === 'number') {
                   g.pingMs = Math.max(1, Math.min(1500, Math.round(obj.rtt)));
                 }
-                if (typeof obj.t === 'number') sendOnDc(dc, { _sys: 'hb_ack', t: obj.t }, 8192);
+                if (typeof obj.jit === 'number') {
+                  g.jitterMs = Math.max(0, Math.min(1000, Math.round(obj.jit)));
+                }
+                if (typeof obj.t === 'number') sendOnDc(dc, { _sys: 'hb_ack', t: obj.t, st: monoNow() }, 8192);
                 return;
               }
               handleGuestAppPacket(g, obj);
@@ -747,17 +801,22 @@
           .catch(() => {
             if (g.pc === pc) cleanupGuestRtc(g);
           });
-      } else if (sig.kind === 'ice' && sig.cand) {
+      } else if ((sig.kind === 'ice' && sig.cand) || (sig.kind === 'iceBatch' && Array.isArray(sig.cands))) {
         const candGen = typeof sig.gen === 'number' ? sig.gen : null;
-        if (!g.pc) {
-          if (!g.earlyIceQueue) g.earlyIceQueue = [];
-          if (g.earlyIceQueue.length < 40) g.earlyIceQueue.push({ gen: candGen ?? g.p2pGen ?? 0, cand: sig.cand });
-        } else if (candGen !== null && candGen !== g.p2pGen) {
-          return;
-        } else if (g.remoteSet) {
-          g.pc.addIceCandidate(new RTCIceCandidate(sig.cand)).catch(() => {});
-        } else {
-          g.iceQueue.push(sig.cand);
+        const cands = sig.kind === 'iceBatch' ? sig.cands : [sig.cand];
+        for (let ci = 0; ci < cands.length; ci++) {
+          const cand = cands[ci];
+          if (!cand) continue;
+          if (!g.pc) {
+            if (!g.earlyIceQueue) g.earlyIceQueue = [];
+            if (g.earlyIceQueue.length < 50) g.earlyIceQueue.push({ gen: candGen ?? g.p2pGen ?? 0, cand });
+          } else if (candGen !== null && candGen !== g.p2pGen) {
+            return;
+          } else if (g.remoteSet) {
+            g.pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          } else {
+            g.iceQueue.push(cand);
+          }
         }
       }
     }
@@ -778,7 +837,7 @@
           // NEVER overwrite guests[gid].brokerIdx with a discarded broker!
           if (guests[gid].brokerIdx === brokerIdx) {
             guests[gid].lastSeenMs = Date.now();
-            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 21 } });
+            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 22, st: monoNow() } });
             if (cb.onGuestResync) cb.onGuestResync(gid);
           }
           return;
@@ -799,11 +858,13 @@
           brokerIdx,
           mode: 'relay',
           pingMs: null,
+          jitterMs: null,
           p2pGen: 0,
           lastSeenMs: Date.now(),
           lastPosSeq: 0,
           pc: null, relDc: null, unrelDc: null,
           iceQueue: [], earlyIceQueue: [], remoteSet: false,
+          outIceBatch: [], outIceTimer: null,
           p2pTimer: null, iceDropTimer: null,
           peerConn: null
         };
@@ -811,7 +872,7 @@
         publishToGuestBroker(g, {
           hs: hostSessionId,
           k: 'welcome',
-          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 21 }
+          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 22, st: monoNow() }
         });
         updateHostBadge();
         cb.onGuestJoined && cb.onGuestJoined(gid, joinInfo);
@@ -828,8 +889,13 @@
         if (typeof env.rtt === 'number') {
           g.pingMs = Math.max(1, Math.min(1500, Math.round(env.rtt)));
         }
-        // Respond quietly (with timestamp echo if provided) so guest measures real ping
-        const hbReply = typeof env.t === 'number' ? { hs: hostSessionId, k: 'hb', t: env.t } : { hs: hostSessionId, k: 'hb' };
+        if (typeof env.jit === 'number') {
+          g.jitterMs = Math.max(0, Math.min(1000, Math.round(env.jit)));
+        }
+        // Respond quietly (with timestamp echo + Host monotonic clock st) so guest syncs clock & measures RTT
+        const hbReply = typeof env.t === 'number'
+          ? { hs: hostSessionId, k: 'hb', t: env.t, st: monoNow() }
+          : { hs: hostSessionId, k: 'hb', st: monoNow() };
         publishToGuestBroker(g, hbReply);
       } else if (env.k === 'bind') {
         // Guest confirmed its winning broker after receiving welcome
@@ -910,11 +976,13 @@
               brokerIdx: -1,
               mode: 'peerjs',
               pingMs: null,
+              jitterMs: null,
               p2pGen: 0,
               lastSeenMs: Date.now(),
               lastPosSeq: 0,
               pc: null, relDc: null, unrelDc: null,
               iceQueue: [], earlyIceQueue: [], remoteSet: false,
+              outIceBatch: [], outIceTimer: null,
               p2pTimer: null, iceDropTimer: null,
               peerConn: conn
             };
@@ -950,7 +1018,7 @@
       }
       // Periodic host heartbeat for relay guests (keeps lobby alive even when idle)
       if (relayBrokers.size > 0) {
-        const hbStr = JSON.stringify({ hs: hostSessionId, k: 'hb' });
+        const hbStr = JSON.stringify({ hs: hostSessionId, k: 'hb', st: monoNow() });
         relayBrokers.forEach(idx => {
           const b = brokers[idx];
           if (b && b.connected) b.publish(topicBcast, hbStr, 32768);
@@ -961,14 +1029,21 @@
     const session = {
       code,
       hostId: hostPeerId,
+      getServerNow() {
+        return monoNow();
+      },
       broadcast(packet) {
         if (destroyed || !packet) return;
         const isUnreliable = (packet.type === 'gameState');
         const forceNow = !!(packet._urgent);
+        const isEdge = !!(packet._edge);
         let wirePkt = packet;
+        let peerJsPkt = packet;
         if (isUnreliable) {
           stateSeq++;
-          wirePkt = packPacket(Object.assign({ _s: stateSeq }, packet));
+          const st = (typeof packet.st === 'number' && isFinite(packet.st)) ? Math.round(packet.st) : monoNow();
+          peerJsPkt = (typeof packet.st === 'number') ? packet : Object.assign({}, packet, { st });
+          wirePkt = packPacket(Object.assign({}, packet, { _s: stateSeq, st }));
         } else {
           relSeq++;
           wirePkt = Object.assign({ _rid: relSeq }, packet);
@@ -982,15 +1057,16 @@
             if (g.peerConn && g.peerConn.open) {
               const dc = g.peerConn.dataChannel;
               if (isUnreliable && !forceNow && dc && dc.bufferedAmount > 32768) continue;
-              try { g.peerConn.send(packet); } catch (e) {}
+              try { g.peerConn.send(peerJsPkt); } catch (e) {}
             }
           } else if (g.mode === 'p2p') {
             let sent = false;
             if (isUnreliable && !forceNow) {
+              // Full 60Hz support on unreliable UDP-like P2P channel
               if (g.unrelDc && g.unrelDc.readyState === 'open') {
-                sent = sendOnDc(g.unrelDc, wirePkt, 12288);
+                sent = sendOnDc(g.unrelDc, wirePkt, 16384);
               } else if (g.relDc && g.relDc.readyState === 'open') {
-                sent = sendOnDc(g.relDc, wirePkt, 12288);
+                sent = sendOnDc(g.relDc, wirePkt, 16384);
               }
             } else {
               sent = sendOnDc(g.relDc, wirePkt, 0);
@@ -1003,11 +1079,12 @@
 
         if (relayBrokersNeeded.size > 0) {
           const now = performance.now();
-          const relayMinMs = (packet.players && packet.players.length > 8) ? 60 : 42;
+          const playerCount = (packet.players && packet.players.length) || 0;
+          const relayMinMs = playerCount > 8 ? (isEdge ? 30 : 55) : (isEdge ? 18 : 35);
           if (isUnreliable && !forceNow && now - lastRelayBcastMs < relayMinMs) return;
           if (isUnreliable) lastRelayBcastMs = now;
           const envStr = JSON.stringify({ hs: hostSessionId, k: 'd', p: wirePkt });
-          const maxBuf = (isUnreliable && !forceNow) ? 6144 : 0;
+          const maxBuf = (isUnreliable && !forceNow) ? (isEdge ? 8192 : 6144) : 0;
           relayBrokersNeeded.forEach(idx => {
             const b = brokers[idx];
             if (b && b.connected) {
@@ -1047,6 +1124,10 @@
 
       getGuestPing(peerId) {
         return guests[peerId] ? guests[peerId].pingMs : null;
+      },
+
+      getGuestJitter(peerId) {
+        return guests[peerId] ? guests[peerId].jitterMs : null;
       },
 
       wake() {
@@ -1092,7 +1173,7 @@
 
     const brokerUrls = (typeof WSS_RELAY_BROKERS !== 'undefined' && Array.isArray(WSS_RELAY_BROKERS))
       ? WSS_RELAY_BROKERS
-      : ['wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/'];
+      : ['wss://mqtt-dashboard.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/'];
 
     let destroyed = false;
     let joined = false;
@@ -1105,14 +1186,22 @@
 
     let pc = null, relDc = null, unrelDc = null;
     let iceQueue = [], remoteSet = false;
+    let outIceBatch = [], iceFlushTimer = null;
     let p2pTimer = null, iceDropTimer = null, p2pRetryTimer = null, p2pRetryCount = 0, p2pGen = 0;
+    let initHbTimer = null, p2pHbTimer = null;
     let peerJsPeer = null, peerJsConn = null, peerJsStarted = false;
 
     let lastHostSeenMs = Date.now();
     let lastStateSeq = 0;
     let posSeq = 0;
     let lastRelayPosMs = 0;
+    let lastRelayEdgePosMs = 0;
     let currentPingMs = null;
+    let clockOffsetMs = null; // serverNow - performance.now()
+    let clockSamples = [];    // rolling min-RTT NTP-style samples
+    let jitterMs = 0;         // RFC 3550 rolling interarrival jitter on gameState (ms)
+    let prevGsRecvMs = null;
+    let prevGsServerMs = null;
     let pendingBcast = [];
     const seenRelIds = new Set();
     const seenRelOrder = [];
@@ -1147,6 +1236,27 @@
           if (pkt._s <= lastStateSeq) return;
           lastStateSeq = pkt._s;
         }
+        // Track RFC 3550 interarrival jitter & bootstrap server clock if needed
+        const nowRecv = performance.now();
+        if (typeof pkt.st === 'number' && isFinite(pkt.st)) {
+          if (clockOffsetMs === null) {
+            const estOneWay = (currentPingMs !== null ? currentPingMs : 60) * 0.5;
+            clockOffsetMs = (pkt.st + estOneWay) - nowRecv;
+          }
+          if (prevGsRecvMs !== null && prevGsServerMs !== null) {
+            const dtRecv = nowRecv - prevGsRecvMs;
+            const dtSrv = pkt.st - prevGsServerMs;
+            if (dtRecv >= 0 && dtRecv < 1500 && dtSrv > 0 && dtSrv < 1500) {
+              const diff = Math.min(500, Math.abs(dtRecv - dtSrv));
+              // Fast attack on jitter spikes, gentle decay when smooth
+              jitterMs = (diff > jitterMs)
+                ? (jitterMs * 0.72 + diff * 0.28)
+                : (jitterMs * 0.92 + diff * 0.08);
+            }
+          }
+          prevGsRecvMs = nowRecv;
+          prevGsServerMs = pkt.st;
+        }
       } else if (isDupRelId(pkt._rid)) {
         return;
       }
@@ -1161,6 +1271,9 @@
     function cleanupRtc() {
       if (p2pTimer) { clearTimeout(p2pTimer); p2pTimer = null; }
       if (iceDropTimer) { clearTimeout(iceDropTimer); iceDropTimer = null; }
+      if (iceFlushTimer) { clearTimeout(iceFlushTimer); iceFlushTimer = null; }
+      if (p2pHbTimer) { clearTimeout(p2pHbTimer); p2pHbTimer = null; }
+      outIceBatch = [];
       if (relDc) {
         try { relDc.onopen = relDc.onmessage = relDc.onclose = relDc.onerror = null; relDc.close(); } catch (e) {}
         relDc = null;
@@ -1177,23 +1290,53 @@
       remoteSet = false;
     }
 
-    function recordPingSample(sentTs) {
-      if (typeof sentTs !== 'number') return;
-      const wasNull = (currentPingMs === null);
-      const rtt = Math.max(1, Math.min(2500, Math.round(Date.now() - sentTs)));
-      currentPingMs = wasNull ? rtt : Math.round(currentPingMs * 0.6 + rtt * 0.4);
-      cb.onPing && cb.onPing(currentPingMs, mode);
-      if (wasNull && joined) {
-        if (mode === 'p2p') sendOnDc(relDc, { _sys: 'hb', rtt: currentPingMs }, 8192);
-        else sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb', rtt: currentPingMs }, 16384);
+    function recordClockSample(sentPerfMs, hostStMs) {
+      const nowLocal = performance.now();
+      let rtt = null;
+      if (typeof sentPerfMs === 'number' && isFinite(sentPerfMs)) {
+        const wasNull = (currentPingMs === null);
+        rtt = Math.max(1, Math.min(2500, Math.round(nowLocal - sentPerfMs)));
+        currentPingMs = wasNull ? rtt : Math.round(currentPingMs * 0.6 + rtt * 0.4);
+        cb.onPing && cb.onPing(currentPingMs, mode);
+        if (wasNull && joined) {
+          const jit = Math.round(jitterMs);
+          if (mode === 'p2p') sendOnDc(relDc, { _sys: 'hb', rtt: currentPingMs, jit }, 8192);
+          else sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb', rtt: currentPingMs, jit }, 16384);
+        }
+      }
+      if (typeof hostStMs === 'number' && isFinite(hostStMs)) {
+        const oneWay = (rtt !== null) ? (rtt * 0.5) : ((currentPingMs !== null ? currentPingMs : 80) * 0.5);
+        const sampleOffset = (hostStMs + oneWay) - nowLocal;
+        if (rtt !== null) {
+          clockSamples.push({ rtt, offset: sampleOffset, at: nowLocal });
+          if (clockSamples.length > 8) clockSamples.shift();
+          // Min-RTT filter (reduces asymmetric queueing delay bias, NTP/Valorant style)
+          let best = clockSamples[0];
+          for (let i = 1; i < clockSamples.length; i++) {
+            if (clockSamples[i].rtt < best.rtt) best = clockSamples[i];
+          }
+          let sum = 0, cnt = 0;
+          const thresh = best.rtt * 1.25 + 12;
+          for (let i = 0; i < clockSamples.length; i++) {
+            if (clockSamples[i].rtt <= thresh) { sum += clockSamples[i].offset; cnt++; }
+          }
+          const targetOffset = cnt > 0 ? (sum / cnt) : best.offset;
+          if (clockOffsetMs === null || Math.abs(targetOffset - clockOffsetMs) > 250) {
+            clockOffsetMs = targetOffset;
+          } else {
+            clockOffsetMs = clockOffsetMs * 0.7 + targetOffset * 0.3;
+          }
+        } else if (clockOffsetMs === null) {
+          clockOffsetMs = sampleOffset;
+        }
       }
     }
 
     function scheduleP2PRetry(customDelayMs) {
       if (destroyed || !joined || mode !== 'relay' || BRNet.forceRelayForTest || typeof RTCPeerConnection === 'undefined') return;
-      if (p2pRetryCount >= 6) return;
+      if (p2pRetryCount >= 8) return;
       if (p2pRetryTimer) clearTimeout(p2pRetryTimer);
-      const delay = typeof customDelayMs === 'number' ? customDelayMs : Math.min(24000, 4500 + p2pRetryCount * 3500);
+      const delay = typeof customDelayMs === 'number' ? customDelayMs : Math.min(25000, 3500 + p2pRetryCount * 3000);
       p2pRetryTimer = setTimeout(() => {
         p2pRetryTimer = null;
         if (!destroyed && joined && mode === 'relay' && !pc) {
@@ -1208,9 +1351,14 @@
       cleanupRtc();
       mode = 'relay';
       currentPingMs = null;
+      clockSamples = [];
+      prevGsRecvMs = null;
+      prevGsServerMs = null;
+      jitterMs = Math.max(jitterMs, 20);
       sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'fallback' });
+      sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb', t: monoNow(), jit: Math.round(jitterMs) }, 16384);
       cb.onTransportChange && cb.onTransportChange('relay', 'Đã tự động chuyển sang máy chủ chuyển tiếp (Relay)');
-      scheduleP2PRetry(5000);
+      scheduleP2PRetry(4500);
     }
 
     function startP2PUpgrade() {
@@ -1225,15 +1373,35 @@
       const localPc = pc;
       const localGen = ++p2pGen;
       iceQueue = [];
+      outIceBatch = [];
       remoteSet = false;
 
-      p2pTimer = setTimeout(() => {
-        p2pTimer = null;
-        if (!destroyed && mode !== 'p2p' && pc === localPc) {
+      function flushGuestIceBatch() {
+        if (iceFlushTimer) { clearTimeout(iceFlushTimer); iceFlushTimer = null; }
+        if (destroyed || pc !== localPc || outIceBatch.length === 0) { outIceBatch = []; return; }
+        const batch = outIceBatch;
+        outIceBatch = [];
+        if (batch.length === 1) {
+          sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'sig', p: { kind: 'ice', gen: localGen, cand: batch[0] } });
+        } else {
+          sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'sig', p: { kind: 'iceBatch', gen: localGen, cands: batch } });
+        }
+      }
+
+      function armGuestP2pTimeout(ms, allowGrace) {
+        if (p2pTimer) clearTimeout(p2pTimer);
+        p2pTimer = setTimeout(() => {
+          p2pTimer = null;
+          if (destroyed || mode === 'p2p' || pc !== localPc) return;
+          if (allowGrace && (localPc.iceConnectionState === 'connected' || localPc.iceConnectionState === 'completed')) {
+            armGuestP2pTimeout(3500, false);
+            return;
+          }
           cleanupRtc();
           scheduleP2PRetry();
-        }
-      }, 9000);
+        }, ms);
+      }
+      armGuestP2pTimeout(12000, true);
 
       relDc = localPc.createDataChannel('rel', { ordered: true });
       unrelDc = localPc.createDataChannel('unrel', { ordered: false, maxRetransmits: 0 });
@@ -1252,13 +1420,26 @@
           p2pRetryCount = 0;
           mode = 'p2p';
           currentPingMs = null;
+          clockSamples = [];
+          prevGsRecvMs = null;
+          prevGsServerMs = null;
+          jitterMs = Math.min(jitterMs, 15);
           lastHostSeenMs = Date.now();
-          sendOnDc(relDc, { _sys: 'hb', t: Date.now(), rtt: currentPingMs }, 8192);
+          if (typeof obj.st === 'number') recordClockSample(null, obj.st);
+          // Rapid 2-probe clock + RTT lock right after P2P upgrade
+          sendOnDc(relDc, { _sys: 'hb', t: monoNow(), rtt: currentPingMs, jit: Math.round(jitterMs) }, 8192);
+          if (p2pHbTimer) clearTimeout(p2pHbTimer);
+          p2pHbTimer = setTimeout(() => {
+            p2pHbTimer = null;
+            if (!destroyed && mode === 'p2p' && relDc && relDc.readyState === 'open') {
+              sendOnDc(relDc, { _sys: 'hb', t: monoNow(), rtt: currentPingMs, jit: Math.round(jitterMs) }, 8192);
+            }
+          }, 350);
           cb.onTransportChange && cb.onTransportChange('p2p', 'Đã tối ưu kết nối trực tiếp (P2P)');
           return;
         }
-        if (obj._sys === 'hb_ack') { markHostAlive(); recordPingSample(obj.t); return; }
-        if (obj._sys === 'hb') { markHostAlive(); return; }
+        if (obj._sys === 'hb_ack') { markHostAlive(); recordClockSample(obj.t, obj.st); return; }
+        if (obj._sys === 'hb') { markHostAlive(); if (typeof obj.st === 'number') recordClockSample(null, obj.st); return; }
         deliverAppPacket(obj);
       };
       relDc.onclose = () => {
@@ -1279,7 +1460,14 @@
             sdpMid: ev.candidate.sdpMid,
             sdpMLineIndex: ev.candidate.sdpMLineIndex
           };
-          sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'sig', p: { kind: 'ice', gen: localGen, cand: cObj } });
+          outIceBatch.push(cObj);
+          if (outIceBatch.length >= 6) {
+            flushGuestIceBatch();
+          } else if (!iceFlushTimer) {
+            iceFlushTimer = setTimeout(flushGuestIceBatch, 35);
+          }
+        } else {
+          flushGuestIceBatch();
         }
       };
 
@@ -1431,9 +1619,19 @@
           // Close unused backup brokers to save mobile battery & sockets
           brokers.forEach(x => { if (x !== b) x.close(); });
           brokers = [b];
-          // Confirm our winning broker immediately to Host & measure initial Relay ping right away
+          // Bootstrap Host clock immediately from welcome.st if provided
+          if (env.p && typeof env.p.st === 'number') {
+            recordClockSample(null, env.p.st);
+          }
+          // Confirm our winning broker immediately to Host & measure initial Relay ping + clock offset right away
           sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'bind' });
-          sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb', t: Date.now() }, 16384);
+          sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb', t: monoNow(), jit: 0 }, 16384);
+          initHbTimer = setTimeout(() => {
+            initHbTimer = null;
+            if (!destroyed && joined && mode === 'relay' && activeBroker && activeBroker.connected) {
+              sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb', t: monoNow(), rtt: currentPingMs, jit: Math.round(jitterMs) }, 16384);
+            }
+          }, 600);
           cb.onJoined && cb.onJoined(myClientId, 'relay');
           // Flush any broadcast packets that arrived just before welcome
           const queued = pendingBcast.slice();
@@ -1451,6 +1649,7 @@
         if (env.k === 'sig' && env.p && pc) {
           if (typeof env.p.gen === 'number' && env.p.gen !== p2pGen) return;
           if (env.p.kind === 'answer' && env.p.sdp) {
+            if (remoteSet || pc.signalingState !== 'have-local-offer') return;
             pc.setRemoteDescription(new RTCSessionDescription(env.p.sdp))
               .then(() => {
                 remoteSet = true;
@@ -1460,12 +1659,17 @@
                 }
               })
               .catch(() => cleanupRtc());
-          } else if (env.p.kind === 'ice' && env.p.cand) {
-            if (remoteSet) pc.addIceCandidate(new RTCIceCandidate(env.p.cand)).catch(() => {});
-            else iceQueue.push(env.p.cand);
+          } else if ((env.p.kind === 'ice' && env.p.cand) || (env.p.kind === 'iceBatch' && Array.isArray(env.p.cands))) {
+            const cands = env.p.kind === 'iceBatch' ? env.p.cands : [env.p.cand];
+            for (let ci = 0; ci < cands.length; ci++) {
+              const cand = cands[ci];
+              if (!cand) continue;
+              if (remoteSet) pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+              else iceQueue.push(cand);
+            }
           }
         } else if (env.k === 'hb') {
-          if (mode === 'relay' && typeof env.t === 'number') recordPingSample(env.t);
+          if (mode === 'relay') recordClockSample(typeof env.t === 'number' ? env.t : null, typeof env.st === 'number' ? env.st : null);
         } else if (env.k === 'd') {
           deliverAppPacket(env.p);
         } else if (env.k === 'kick') {
@@ -1500,24 +1704,46 @@
 
     cb.onProgress && cb.onProgress(`Đang kết nối tới phòng ${code}...`);
 
-    // Connect to all WSS MQTT brokers simultaneously so the fastest responds first
+    // Connect to all WSS MQTT brokers simultaneously so the lowest-RTT broker responds first
     brokerUrls.forEach(url => {
+      let subAckCount = 0;
+      let helloSent = false;
+      let subFallbackTimer = null;
       const b = new MiniMqttClient(url, {
         onConnect: () => {
           if (destroyed) return;
           anyBrokerOpened = true;
+          subAckCount = 0;
+          helloSent = false;
           b.subscribe(topicMyIn);
           b.subscribe(topicBcast);
           if (!joined && !rejected) {
             cb.onProgress && cb.onProgress(`Đang tìm phòng ${code}...`);
-            // Small delay so SUBACK completes before Host replies on topicMyIn
-            setTimeout(() => sendHelloOnBroker(b), 120);
+            // Send hello right after SUBACK (or 150ms safety fallback) so fastest broker wins cleanly
+            if (subFallbackTimer) clearTimeout(subFallbackTimer);
+            subFallbackTimer = setTimeout(() => {
+              subFallbackTimer = null;
+              if (!destroyed && !joined && !rejected && !helloSent) {
+                helloSent = true;
+                sendHelloOnBroker(b);
+              }
+            }, 150);
           } else if (joined && b === activeBroker) {
             // Reconnected after mobile background switch -> ping Host immediately
-            sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb' });
+            sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb', t: monoNow(), rtt: currentPingMs, jit: Math.round(jitterMs) });
+          }
+        },
+        onSubAck: () => {
+          if (destroyed || joined || rejected || helloSent) return;
+          subAckCount++;
+          if (subAckCount >= 2) {
+            if (subFallbackTimer) { clearTimeout(subFallbackTimer); subFallbackTimer = null; }
+            helloSent = true;
+            sendHelloOnBroker(b);
           }
         },
         onDisconnect: () => {
+          if (subFallbackTimer) { clearTimeout(subFallbackTimer); subFallbackTimer = null; }
           if (joined && !destroyed && mode === 'relay' && b === activeBroker) {
             reconnectingNotified = true;
             cb.onTransportChange && cb.onTransportChange('reconnecting', 'Đang kết nối lại máy chủ...');
@@ -1557,17 +1783,19 @@
       clearTimeout(joinTimeout);
     }
 
-    // Active heartbeat & disconnect watchdog AFTER joining
+    // Active heartbeat, clock sync & disconnect watchdog AFTER joining (2s cadence)
     const hbTimer = setInterval(() => {
       if (destroyed || !joined || mode === 'peerjs') return;
-      const now = Date.now();
+      const wallNow = Date.now();
+      const tMono = monoNow();
+      const jit = Math.round(jitterMs);
       if (mode === 'p2p') {
-        sendOnDc(relDc, { _sys: 'hb', t: now, rtt: currentPingMs }, 8192);
+        sendOnDc(relDc, { _sys: 'hb', t: tMono, rtt: currentPingMs, jit }, 8192);
       }
       if (activeBroker && activeBroker.connected) {
-        sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb', t: now, rtt: currentPingMs }, 16384);
+        sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb', t: tMono, rtt: currentPingMs, jit }, 16384);
       }
-      const silentMs = now - lastHostSeenMs;
+      const silentMs = wallNow - lastHostSeenMs;
       if (silentMs > 11000 && !reconnectingNotified) {
         reconnectingNotified = true;
         cb.onTransportChange && cb.onTransportChange('reconnecting', 'Chủ phòng tạm mất tín hiệu, đang chờ nối lại...');
@@ -1576,7 +1804,7 @@
         session.destroy();
         cb.onDisconnect && cb.onDisconnect('Mất kết nối tới chủ phòng (Chủ phòng đã thoát hoặc mạng bị ngắt).');
       }
-    }, 3000);
+    }, 2000);
 
     const session = {
       isOpen() {
@@ -1588,14 +1816,27 @@
       getPingMs() {
         return currentPingMs;
       },
+      getJitterMs() {
+        return Math.max(0, Math.min(500, Math.round(jitterMs)));
+      },
+      getClockOffsetMs() {
+        return clockOffsetMs !== null ? Math.round(clockOffsetMs) : null;
+      },
+      getServerNow() {
+        return Math.round(performance.now() + (clockOffsetMs !== null ? clockOffsetMs : 0));
+      },
+      getBrokerUrl() {
+        return activeBroker ? activeBroker.url : null;
+      },
       send(packet) {
         if (destroyed || !joined || !packet) return;
         const isPos = (packet.type === 'pos');
         const forceUrgent = !!(packet._urgent);
+        const isEdge = !!(packet._edge);
         if (mode === 'peerjs') {
           if (peerJsConn && peerJsConn.open) {
             const dc = peerJsConn.dataChannel;
-            if (isPos && !forceUrgent && dc && dc.bufferedAmount > 16384) return;
+            if (isPos && !forceUrgent && !isEdge && dc && dc.bufferedAmount > 16384) return;
             try { peerJsConn.send(packet); } catch (e) {}
           }
           return;
@@ -1607,12 +1848,13 @@
         }
         if (mode === 'p2p') {
           if (isPos) {
+            const dcCap = (forceUrgent || isEdge) ? 16384 : 8192;
             if (unrelDc && unrelDc.readyState === 'open') {
-              sendOnDc(unrelDc, wire, 8192);
+              sendOnDc(unrelDc, wire, dcCap);
               return;
             }
             if (relDc && relDc.readyState === 'open') {
-              sendOnDc(relDc, wire, 8192);
+              sendOnDc(relDc, wire, dcCap);
               return;
             }
           } else if (sendOnDc(relDc, wire, 0)) {
@@ -1622,17 +1864,27 @@
         // WSS Relay path (either mode === 'relay' or P2P dc momentarily unavailable)
         if (isPos) {
           const now = performance.now();
-          if (!forceUrgent && now - lastRelayPosMs < 42) return;
-          lastRelayPosMs = now;
+          if (forceUrgent) {
+            lastRelayPosMs = now;
+            lastRelayEdgePosMs = now;
+          } else if (isEdge) {
+            // Immediate input-edge transmission with 12ms anti-flood floor (independent of steady-state tick)
+            if (now - lastRelayEdgePosMs < 12) return;
+            lastRelayPosMs = now;
+            lastRelayEdgePosMs = now;
+          } else {
+            if (now - lastRelayPosMs < 33) return;
+            lastRelayPosMs = now;
+          }
         }
-        const relayMaxBuf = isPos ? (forceUrgent ? 8192 : 4096) : 0;
+        const relayMaxBuf = isPos ? ((forceUrgent || isEdge) ? 8192 : 4096) : 0;
         sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'd', p: wire }, relayMaxBuf);
       },
       wake() {
         if (destroyed) return;
         brokers.forEach(b => b.wake());
         if (joined && activeBroker && activeBroker.connected) {
-          sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb', t: Date.now(), rtt: currentPingMs });
+          sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'hb', t: monoNow(), rtt: currentPingMs, jit: Math.round(jitterMs) });
         }
         if (joined && mode === 'relay' && !pc) {
           p2pRetryCount = 0;
@@ -1644,6 +1896,8 @@
         destroyed = true;
         clearAllJoinTimers();
         if (p2pRetryTimer) { clearTimeout(p2pRetryTimer); p2pRetryTimer = null; }
+        if (initHbTimer) { clearTimeout(initHbTimer); initHbTimer = null; }
+        if (p2pHbTimer) { clearTimeout(p2pHbTimer); p2pHbTimer = null; }
         clearInterval(hbTimer);
         if (joined && activeBroker && activeBroker.connected) {
           sendToHostBroker({ f: myClientId, hs: hostSessionId, k: 'bye' });

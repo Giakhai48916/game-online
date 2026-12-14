@@ -68,7 +68,7 @@ const PLAYER_RADIUS = 15;
 const PREP_DURATION = 15;
 const FINAL_MINUTE_SEC = 60;
 const XRAY_CYCLE_SEC = XRAY_ON_SEC + XRAY_OFF_SEC;
-const GAME_VERSION = 21;
+const GAME_VERSION = 22;
 const ROOM_PREFIX = 'br35-';
 
 const SKINS = [
@@ -111,12 +111,12 @@ const HATS = [
   { id: 'crown',    name: 'Vương Miện' }
 ];
 
-// Danh sách STUN công cộng ổn định (đã bỏ toàn bộ openrelay.metered.ca đã ngừng hoạt động)
+// Danh sách STUN công cộng đa khu vực (ưu tiên Cloudflare Anycast & AWS Singapore cho người chơi VN)
 const ICE_SERVERS_STANDARD = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:global.stun.twilio.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun2.l.google.com:19302' },
-  { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.relay.metered.ca:80' }
 ];
 
@@ -124,12 +124,12 @@ const ICE_SERVERS_STANDARD = [
 // có thể thêm vào mảng dưới đây để P2P đi qua TURN thay vì WSS Relay khi gặp NAT đối xứng.
 const CUSTOM_TURN_SERVERS = [];
 
-// Các máy chủ tín hiệu & chuyển tiếp WSS (MQTT over WebSocket TLS) dự phòng tự động
+// Các máy chủ tín hiệu & chuyển tiếp WSS (MQTT over WebSocket TLS) đua song song, chọn broker RTT thấp nhất
 // Giúp vào phòng tức thì ngay cả khi cùng Wi-Fi bị chặn mDNS/NAT Hairpinning (iPhone Safari) hoặc 4G/5G CGNAT
 const WSS_RELAY_BROKERS = [
+  'wss://mqtt-dashboard.com:8884/mqtt',
   'wss://broker.emqx.io:8084/mqtt',
-  'wss://test.mosquitto.org:8081/',
-  'wss://mqtt-dashboard.com:8884/mqtt'
+  'wss://test.mosquitto.org:8081/'
 ];
 
 function getActiveIceServers() {
@@ -142,8 +142,9 @@ function createRtcConfig(forceRelay = false) {
   return {
     iceServers: getActiveIceServers(),
     iceTransportPolicy: (forceRelay && CUSTOM_TURN_SERVERS.length > 0) ? 'relay' : 'all',
-    iceCandidatePoolSize: 4,
-    bundlePolicy: 'max-bundle'
+    iceCandidatePoolSize: 0,
+    bundlePolicy: 'max-bundle',
+    rtcpMuxPolicy: 'require'
   };
 }
 

@@ -941,14 +941,33 @@ function distPointToSegment(px, py, ax, ay, bx, by) {
   return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
 }
 
+function extrapolateWithCollision(startX, startY, vx, vy, sec, phase, player) {
+  if (sec <= 0.0005 || (!vx && !vy)) return { x: startX, y: startY };
+  const r = PLAYER_RADIUS - 1.5;
+  const substeps = sec > 0.05 ? 2 : 1;
+  const stepDt = sec / substeps;
+  let cx = startX, cy = startY;
+  for (let i = 0; i < substeps; i++) {
+    const nx = cx + vx * stepDt;
+    if (!collidesWithMap(nx, cy, r, phase, player)) cx = nx;
+    const ny = cy + vy * stepDt;
+    if (!collidesWithMap(cx, ny, r, phase, player)) cy = ny;
+  }
+  return { x: cx, y: cy };
+}
+
 function recordPlayerPosHistory(p, nowMs = performance.now()) {
   if (!p) return;
   if (!p.posHistory) p.posHistory = [];
   const hist = p.posHistory;
   const last = hist[hist.length - 1];
-  if (last && (nowMs - last.t < 16) && Math.hypot(p.x - last.x, p.y - last.y) < 1) return;
-  hist.push({ t: nowMs, x: p.x, y: p.y });
-  while (hist.length > 24 || (hist.length > 1 && nowMs - hist[0].t > 650)) {
+  if (last && ((typeof last.tpSeq === 'number' && typeof p.tpSeq === 'number' && last.tpSeq !== p.tpSeq) || Math.hypot(p.x - last.x, p.y - last.y) > 220)) {
+    hist.length = 0;
+  }
+  const curLast = hist[hist.length - 1];
+  if (curLast && (nowMs - curLast.t < 16) && Math.hypot(p.x - curLast.x, p.y - curLast.y) < 1) return;
+  hist.push({ t: nowMs, x: p.x, y: p.y, tpSeq: p.tpSeq });
+  while (hist.length > 40 || (hist.length > 1 && nowMs - hist[0].t > 850)) {
     hist.shift();
   }
 }
@@ -957,8 +976,12 @@ function getPlayerPosAtTime(p, targetMs) {
   if (!p) return { x: 0, y: 0 };
   const hist = p.posHistory;
   if (!hist || hist.length === 0) return { x: p.x, y: p.y };
-  if (targetMs >= hist[hist.length - 1].t) return { x: p.x, y: p.y };
+  const newest = hist[hist.length - 1];
+  if (typeof newest.tpSeq === 'number' && typeof p.tpSeq === 'number' && newest.tpSeq !== p.tpSeq) {
+    return { x: p.x, y: p.y };
+  }
   if (targetMs <= hist[0].t) return { x: hist[0].x, y: hist[0].y };
+  if (targetMs > newest.t) return { x: p.x, y: p.y };
   for (let i = hist.length - 1; i > 0; i--) {
     const a = hist[i - 1], b = hist[i];
     if (targetMs >= a.t && targetMs <= b.t) {
@@ -967,7 +990,7 @@ function getPlayerPosAtTime(p, targetMs) {
       return { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac };
     }
   }
-  return { x: p.x, y: p.y };
+  return { x: newest.x, y: newest.y };
 }
 
 function isInRescueZone(x, y, extra = 0) {
@@ -1345,8 +1368,249 @@ let hostRoom = null, hostLoopHandle = null, botCounter = 0, itemUidCounter = 0, 
 let configuredDuration = 180, gamePhase = 'lobby', gameTimer = 0;
 let isFinalMinute = false, xrayActive = false, xrayCountdown = 0;
 let renderPlayers = [], renderItems = [], renderLuckyBlock = null, renderActiveEvent = null, renderTraps = []; const smoothPlayers = {};
-let localPlayer = { x: 0, y: 0, tpSeq: -1, initialized: false, moving: false, lastSentMoving: false, stoppedAtMs: 0, wasInMysteryRoom: false, desyncSinceMs: 0, lastPickupCheckMs: 0, localFlashPendingUntilMs: 0 };
+let localPlayer = {
+  x: 0, y: 0, vx: 0, vy: 0, tpSeq: -1, initialized: false,
+  moving: false, lastSentMoving: false, lastSentVx: 0, lastSentVy: 0,
+  lastSentDirX: 0, lastSentDirY: 0, lastKeyMask: 0, lastEdgeSendMs: 0,
+  lastCatchCheckMs: 0, stoppedAtMs: 0, wasInMysteryRoom: false,
+  desyncSinceMs: 0, lastPickupCheckMs: 0, localFlashPendingUntilMs: 0
+};
 let lastPosSendMs = 0, lastLocalFlashMs = 0, swipeTipTimer = null, hudDirty = false, lastReqMapMs = 0, currentVisualMood = 'normal';
+
+// Valorant / Source-Engine Snapshot Interpolation Clock (slews <= ±2ms/frame)
+const interpClock = {
+  initialized: false,
+  hasBracketed: false,
+  renderServerTime: 0,
+  currentDelayMs: 75,
+  targetDelayMs: 75,
+  envOffset: 0,
+  localJitterMs: 0,
+  lastRxLocalMs: 0,
+  lastRxSt: 0
+};
+
+function resetInterpClock() {
+  interpClock.initialized = false;
+  interpClock.hasBracketed = false;
+  interpClock.renderServerTime = 0;
+  interpClock.currentDelayMs = isHost ? 52 : 95;
+  interpClock.targetDelayMs = interpClock.currentDelayMs;
+  interpClock.envOffset = 0;
+  interpClock.localJitterMs = 0;
+  interpClock.lastRxLocalMs = 0;
+  interpClock.lastRxSt = 0;
+}
+
+function getClientServerNow() {
+  if (isHost) {
+    return (hostNetSession && hostNetSession.getServerNow) ? hostNetSession.getServerNow() : Math.round(performance.now());
+  }
+  if (guestNetSession && guestNetSession.getServerNow) {
+    return guestNetSession.getServerNow();
+  }
+  return Math.round(performance.now());
+}
+
+function getLocalViewTime() {
+  if (isHost) return getClientServerNow();
+  if (interpClock.initialized && Number.isFinite(interpClock.renderServerTime)) {
+    return Math.round(interpClock.renderServerTime);
+  }
+  return getClientServerNow();
+}
+
+function computeTargetInterpDelayMs() {
+  if (isHost) return 52;
+  const mode = (guestNetSession && guestNetSession.getMode) ? guestNetSession.getMode() : 'relay';
+  const netJitter = (guestNetSession && guestNetSession.getJitterMs) ? (guestNetSession.getJitterMs() || 0) : 0;
+  const effJitter = Math.max(netJitter, interpClock.localJitterMs || 0);
+  if (mode === 'p2p' || mode === 'peerjs') {
+    return Math.max(55, Math.min(80, 55 + effJitter * 1.25));
+  }
+  return Math.max(95, Math.min(165, 95 + effJitter * 1.4));
+}
+
+function updateInterpArrival(pktSt, nowRx) {
+  if (typeof pktSt !== 'number' || Number.isNaN(pktSt)) return;
+  if (interpClock.lastRxLocalMs > 0 && pktSt > interpClock.lastRxSt) {
+    const transitDiff = (nowRx - interpClock.lastRxLocalMs) - (pktSt - interpClock.lastRxSt);
+    const d = Math.abs(transitDiff);
+    interpClock.localJitterMs = interpClock.localJitterMs + (Math.min(250, d) - interpClock.localJitterMs) / 16;
+  }
+  interpClock.lastRxLocalMs = nowRx;
+  interpClock.lastRxSt = Math.max(interpClock.lastRxSt || 0, pktSt);
+
+  const sampleOffset = pktSt - nowRx;
+  if (!interpClock.initialized) {
+    interpClock.envOffset = sampleOffset;
+    interpClock.currentDelayMs = computeTargetInterpDelayMs();
+    interpClock.targetDelayMs = interpClock.currentDelayMs;
+    interpClock.renderServerTime = pktSt - interpClock.currentDelayMs;
+    interpClock.initialized = true;
+    interpClock.hasBracketed = false;
+  } else {
+    const diff = sampleOffset - interpClock.envOffset;
+    if (Math.abs(diff) > 900) {
+      interpClock.envOffset = sampleOffset;
+      interpClock.renderServerTime = pktSt - interpClock.currentDelayMs;
+      interpClock.hasBracketed = false;
+    } else if (diff > 0) {
+      interpClock.envOffset += diff * 0.35;
+    } else {
+      interpClock.envOffset += diff * 0.03;
+    }
+  }
+}
+
+function advanceInterpClock(now, dtMs) {
+  const targetDelay = computeTargetInterpDelayMs();
+  interpClock.targetDelayMs = targetDelay;
+  const delayDelta = targetDelay - interpClock.currentDelayMs;
+  interpClock.currentDelayMs += Math.max(-0.8, Math.min(0.8, delayDelta * 0.08));
+
+  if (!interpClock.initialized) {
+    interpClock.renderServerTime = getClientServerNow() - interpClock.currentDelayMs;
+    return interpClock.renderServerTime;
+  }
+
+  const latestExpectedSt = now + interpClock.envOffset;
+  const desiredRenderTime = latestExpectedSt - interpClock.currentDelayMs;
+  const naturalNext = interpClock.renderServerTime + dtMs;
+  const err = desiredRenderTime - naturalNext;
+  if (Math.abs(err) > 500) {
+    interpClock.renderServerTime = desiredRenderTime;
+  } else {
+    // Slew gently at most ±2ms/frame (and <= 25% of dtMs so playback never reverses on 240Hz)
+    const maxSlew = Math.min(2.0, Math.max(0.5, dtMs * 0.25));
+    const slew = Math.max(-maxSlew, Math.min(maxSlew, err * 0.12));
+    interpClock.renderServerTime = naturalNext + slew;
+  }
+  return interpClock.renderServerTime;
+}
+
+function sampleRemotePlayerInterp(p, sp, renderT, dt) {
+  const snaps = sp.snapshots;
+  if (!snaps || snaps.length === 0) {
+    return { x: p.x, y: p.y, yaw: p.yaw, extrapolating: false };
+  }
+
+  // Startup catch-up if an initial burst already bracketed desired renderT
+  if (!interpClock.hasBracketed && snaps.length >= 2) {
+    if (renderT < snaps[0].st && snaps[snaps.length - 1].st >= snaps[0].st + 20) {
+      const targetStart = Math.max(snaps[0].st, snaps[snaps.length - 1].st - interpClock.currentDelayMs);
+      if (targetStart > renderT) {
+        interpClock.renderServerTime = targetStart;
+        renderT = targetStart;
+      }
+    }
+    if (renderT >= snaps[0].st) interpClock.hasBracketed = true;
+  }
+
+  let ix = p.x, iy = p.y, iyaw = p.yaw, extrapolating = false;
+
+  if (snaps.length === 1 || renderT <= snaps[0].st) {
+    const s0 = snaps[0];
+    ix = s0.x; iy = s0.y; iyaw = s0.yaw;
+  } else {
+    const last = snaps[snaps.length - 1];
+    if (renderT <= last.st) {
+      // Find bracketing pair A.st <= renderT <= B.st
+      let idx = snaps.length - 1;
+      while (idx > 1 && snaps[idx - 1].st > renderT) idx--;
+      const A = snaps[idx - 1];
+      const B = snaps[idx];
+      const spanMs = Math.max(1, B.st - A.st);
+      const u = Math.max(0, Math.min(1, (renderT - A.st) / spanMs));
+      const dtSec = spanMs / 1000;
+      const dx = B.x - A.x, dy = B.y - A.y;
+      const chord = Math.hypot(dx, dy);
+
+      if (dtSec > 0.22 || chord < 0.5) {
+        ix = A.x + dx * u;
+        iy = A.y + dy * u;
+      } else {
+        // Hermite cubic spline with tangent clamping to prevent corner overshoot
+        const maxTan = Math.max(chord * 1.45, 2.0);
+        let m0x = (A.vx || 0) * dtSec, m0y = (A.vy || 0) * dtSec;
+        const m0Len = Math.hypot(m0x, m0y);
+        if (m0Len > maxTan) { m0x = (m0x / m0Len) * maxTan; m0y = (m0y / m0Len) * maxTan; }
+
+        let m1x = (B.vx || 0) * dtSec, m1y = (B.vy || 0) * dtSec;
+        const m1Len = Math.hypot(m1x, m1y);
+        if (m1Len > maxTan) { m1x = (m1x / m1Len) * maxTan; m1y = (m1y / m1Len) * maxTan; }
+
+        const u2 = u * u, u3 = u2 * u;
+        const h00 = 2 * u3 - 3 * u2 + 1;
+        const h10 = u3 - 2 * u2 + u;
+        const h01 = -2 * u3 + 3 * u2;
+        const h11 = u3 - u2;
+        ix = h00 * A.x + h10 * m0x + h01 * B.x + h11 * m1x;
+        iy = h00 * A.y + h10 * m0y + h01 * B.y + h11 * m1y;
+        if (!p.inMysteryRoom && collidesWithMap(ix, iy, PLAYER_RADIUS - 2, gamePhase, p)) {
+          ix = A.x + dx * u;
+          iy = A.y + dy * u;
+        }
+      }
+
+      let dyaw = B.yaw - A.yaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      iyaw = A.yaw + dyaw * u;
+    } else {
+      // Temporary packet gap exceeded buffer: wall-safe damped extrapolation capped at 140ms
+      extrapolating = true;
+      const extraMs = Math.min(140, renderT - last.st);
+      const extraSec = extraMs / 1000;
+      const dampedSec = extraSec * (1 - 0.35 * (extraMs / 140));
+      if (last.moving && !p.inMysteryRoom && (last.vx || last.vy)) {
+        const ex = extrapolateWithCollision(last.x, last.y, last.vx, last.vy, dampedSec, gamePhase, p);
+        ix = ex.x; iy = ex.y;
+      } else {
+        ix = last.x; iy = last.y;
+      }
+      iyaw = last.yaw;
+    }
+  }
+
+  // Prune old snapshots while keeping at least 1 sample <= renderT and newest 2 samples
+  while (snaps.length > 3 && snaps[1].st <= renderT && (renderT - snaps[0].st > 900)) {
+    snaps.shift();
+  }
+
+  // Smooth error blending when transitioning out of extrapolation or on minor corrections
+  if (Math.hypot(ix - sp.x, iy - sp.y) > 220) {
+    sp.x = ix; sp.y = iy;
+    sp.errX = 0; sp.errY = 0;
+    sp.lastExtrapolating = extrapolating;
+  } else {
+    if (sp.lastExtrapolating && !extrapolating) {
+      sp.errX = sp.x - ix;
+      sp.errY = sp.y - iy;
+      sp.lastExtrapolating = false;
+    } else if (extrapolating) {
+      sp.lastExtrapolating = true;
+      const exAlpha = 1 - Math.exp(-26 * dt);
+      sp.x += (ix - sp.x) * exAlpha;
+      sp.y += (iy - sp.y) * exAlpha;
+      sp.errX = 0; sp.errY = 0;
+    }
+    if (!extrapolating) {
+      const errDecay = Math.exp(-16 * dt);
+      sp.errX = (sp.errX || 0) * errDecay;
+      sp.errY = (sp.errY || 0) * errDecay;
+      if (Math.hypot(sp.errX, sp.errY) < 0.25) { sp.errX = 0; sp.errY = 0; }
+      sp.x = ix + sp.errX;
+      sp.y = iy + sp.errY;
+    }
+  }
+
+  let dyaw = iyaw - sp.yaw;
+  while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+  while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+  sp.yaw += dyaw * (1 - Math.exp(-26 * dt));
+  return { x: sp.x, y: sp.y, yaw: sp.yaw, extrapolating };
+}
 
 const menuScreen = document.getElementById('menu-screen');
 const lobbyScreen = document.getElementById('lobby-screen');
@@ -1488,6 +1752,7 @@ function createPlayerObj(id, name, cosmetics, isBot = false) {
     inMysteryRoom: false, mysteryReturnPos: null, hasCloakSkill: false, cloakTimer: 0,
     seekerSkill: 'boost', seekerInvisTimer: 0, seekerInvisCooldown: 0, seekerXrayTimer: 0, seekerXrayCooldown: 0, trapCount: SEEKER_TRAP_MAX_COUNT, trapExposedTimer: 0, _lastTrapAtMs: 0,
     posHistory: [],
+    vx: 0, vy: 0, _lastPosRxMs: 0, _lastViewTime: null, _lastViewTimeRxMs: 0,
     input: { dx: 0, dy: 0 }, moving: false, botDir: { dx: 0, dy: 0 }, botThink: 0
   };
 }
@@ -1598,7 +1863,7 @@ function hostSpawnLuckyBlock() {
   hostRoom.luckyBlock = { id: 'lb-' + itemUidCounter, x: Math.round(bestTile.x), y: Math.round(bestTile.y) };
 }
 
-function hostBroadcastGameState(urgent = false) {
+function hostBroadcastGameState(urgent = false, isEdge = false) {
   if (!hostRoom || (hostRoom.phase !== 'prep' && hostRoom.phase !== 'playing')) return;
   const inFinalMin = (hostRoom.phase === 'playing' && hostRoom.timer <= FINAL_MINUTE_SEC);
   let pulseOn = false, pulseCountdown = 0;
@@ -1607,15 +1872,18 @@ function hostBroadcastGameState(urgent = false) {
     if (mod < XRAY_ON_SEC) { pulseOn = true; pulseCountdown = Number((XRAY_ON_SEC - mod).toFixed(1)); }
     else { pulseOn = false; pulseCountdown = Math.ceil(XRAY_CYCLE_SEC - mod); }
   }
+  const serverNow = (hostNetSession && hostNetSession.getServerNow) ? hostNetSession.getServerNow() : Math.round(performance.now());
   const players = Object.values(hostRoom.players);
   hostBroadcast({
-    type: 'gameState', _urgent: !!urgent, phase: hostRoom.phase, timer: Math.ceil(hostRoom.timer),
+    type: 'gameState', st: serverNow, _urgent: !!urgent, _edge: !!isEdge, phase: hostRoom.phase, timer: Math.ceil(hostRoom.timer),
     isFinalMinute: inFinalMin, xrayActive: pulseOn, xrayCountdown: pulseCountdown, items: hostRoom.items, luckyBlock: hostRoom.luckyBlock,
-    activeEvent: serializeActiveEvent(hostRoom.activeEvent),
+    activeEvent: hostRoom.phase === 'playing' ? serializeActiveEvent(hostRoom.activeEvent) : null,
     traps: (hostRoom.traps || []).map(tr => ({ id: tr.id, x: tr.x, y: tr.y, o: tr.o })),
     players: players.map(p => ({
       id: p.id, name: p.name, skin: p.skin, hat: p.hat, sansActive: !!p.sansActive, knightActive: !!p.knightActive, secretChar: p.secretChar || null,
-      x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, yaw: Number(p.yaw.toFixed(2)),
+      x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10,
+      vx: p.moving ? Math.round(p.vx || 0) : 0, vy: p.moving ? Math.round(p.vy || 0) : 0,
+      yaw: Number(p.yaw.toFixed(2)),
       tpSeq: p.tpSeq, role: p.role, status: p.status, hearts: p.hearts, lockTimer: Math.ceil(p.lockTimer),
       blindTimer: Number(p.blindTimer.toFixed(1)),
       stunTimer: Number(p.stunTimer.toFixed(1)),
@@ -1647,7 +1915,19 @@ function hostFlushUrgentState() {
   if (!hostRoom) return;
   hostRoom._urgentSync = false;
   hostRoom._lastUrgentFlushMs = performance.now();
-  hostBroadcastGameState(true);
+  hostBroadcastGameState(true, false);
+}
+
+function hostScheduleEdgeSync() {
+  if (!hostRoom || (hostRoom.phase !== 'prep' && hostRoom.phase !== 'playing')) return;
+  const nowMs = performance.now();
+  const pCount = Object.keys(hostRoom.players).length;
+  const minGap = pCount > 8 ? 30 : 18;
+  const lastPush = Math.max(hostRoom._lastUrgentFlushMs || 0, hostRoom._lastEdgePushMs || 0);
+  if (nowMs - lastPush >= minGap) {
+    hostRoom._lastEdgePushMs = nowMs;
+    hostBroadcastGameState(false, true);
+  }
 }
 
 function markHostUrgentSync() {
@@ -1691,6 +1971,7 @@ function hostCheckTrapTriggerForHider(h, prevX = h.x, prevY = h.y) {
       h.stunSource = 'trap';
       h.trapExposedTimer = Math.max(h.trapExposedTimer || 0, SEEKER_TRAP_EXPOSE_SEC);
       h.moving = false;
+      h.vx = 0; h.vy = 0;
       h.tpSeq++;
       h.posHistory = [];
       hostSendTo(h.id, { type: 'stunned', duration: SEEKER_TRAP_STUN_SEC, source: 'trap' });
@@ -1708,7 +1989,7 @@ function hostCheckTrapTriggerForHider(h, prevX = h.x, prevY = h.y) {
   return false;
 }
 
-function hostCheckSeekerCatch(seeker, h, sPrevX, sPrevY, hPrevX, hPrevY, inFinalMin, nowMs) {
+function hostCheckSeekerCatch(seeker, h, sPrevX, sPrevY, hPrevX, hPrevY, inFinalMin, nowMs, viewTime = null) {
   if (!hostRoom || hostRoom.phase !== 'playing') return false;
   if (!seeker || !h || seeker.blindTimer > 0 || seeker.stunTimer > 0) return false;
   if (h.role !== 'hider' || h.status !== 'alive' || h.inMysteryRoom || h.graceTimer > 0 || (h.cloakTimer || 0) > 0) return false;
@@ -1720,18 +2001,50 @@ function hostCheckSeekerCatch(seeker, h, sPrevX, sPrevY, hPrevX, hPrevY, inFinal
     distPointToSegment(h.x, h.y, sPrevX, sPrevY, seeker.x, seeker.y),
     distPointToSegment(seeker.x, seeker.y, hPrevX, hPrevY, h.x, h.y)
   );
-  let caught = (dDirect < catchR);
-  if (!caught && seeker.id !== myId && !seeker.isBot) {
-    const gPing = (hostNetSession && hostNetSession.getGuestPing) ? hostNetSession.getGuestPing(seeker.id) : null;
-    const rewindMs = Math.min(160, Math.max(0, (typeof gPing === 'number' ? gPing : 80) * 0.65));
-    const histH = getPlayerPosAtTime(h, nowMs - rewindMs);
-    if (distPointToSegment(histH.x, histH.y, sPrevX, sPrevY, seeker.x, seeker.y) < catchR && hasLineOfSight(seeker.x, seeker.y, histH.x, histH.y)) {
-      caught = true;
+  let caught = (dDirect < catchR && hasLineOfSight(seeker.x, seeker.y, h.x, h.y));
+
+  if (!caught) {
+    // 1. Explicit client viewTime lag compensation (Valorant "Favor the Actor" + strict LOS)
+    const effViewTime = (typeof viewTime === 'number' && !Number.isNaN(viewTime))
+      ? viewTime
+      : ((seeker.id !== myId && !seeker.isBot && typeof seeker._lastViewTime === 'number' && (nowMs - (seeker._lastViewTimeRxMs || 0) < 250)) ? seeker._lastViewTime : null);
+    if (effViewTime !== null) {
+      const clampedVT = Math.max(nowMs - 450, Math.min(nowMs, effViewTime));
+      const histH = getPlayerPosAtTime(h, clampedVT);
+      if (Math.hypot(histH.x - h.x, histH.y - h.y) <= 220 && distPointToSegment(histH.x, histH.y, sPrevX, sPrevY, seeker.x, seeker.y) < catchR + 3 && hasLineOfSight(seeker.x, seeker.y, histH.x, histH.y)) {
+        caught = true;
+      }
+    }
+    // 2. Fallback ping-based rewind for Guest Seeker (when viewTime unavailable or slightly behind)
+    if (!caught && seeker.id !== myId && !seeker.isBot) {
+      const gPing = (hostNetSession && hostNetSession.getGuestPing) ? hostNetSession.getGuestPing(seeker.id) : null;
+      const rewindMs = Math.min(260, Math.max(70, (typeof gPing === 'number' ? gPing : 80) * 0.72 + 40));
+      const histH = getPlayerPosAtTime(h, nowMs - rewindMs);
+      if (Math.hypot(histH.x - h.x, histH.y - h.y) <= 220 && distPointToSegment(histH.x, histH.y, sPrevX, sPrevY, seeker.x, seeker.y) < catchR && hasLineOfSight(seeker.x, seeker.y, histH.x, histH.y)) {
+        caught = true;
+      }
+    }
+    // 3. Symmetrical Host Seeker catching a moving high-ping Guest Hider
+    if (!caught && seeker.id === myId && h.id !== myId && !h.isBot) {
+      const hPing = (hostNetSession && hostNetSession.getGuestPing) ? hostNetSession.getGuestPing(h.id) : null;
+      const hostRewindMs = Math.min(200, Math.max(50, (typeof hPing === 'number' ? hPing : 80) * 0.55));
+      const cands = [getPlayerPosAtTime(h, nowMs - hostRewindMs)];
+      if (interpClock.initialized && Number.isFinite(interpClock.renderServerTime)) {
+        cands.push(getPlayerPosAtTime(h, Math.max(nowMs - 450, Math.min(nowMs, interpClock.renderServerTime))));
+      }
+      for (let ci = 0; ci < cands.length; ci++) {
+        const histH = cands[ci];
+        if (Math.hypot(histH.x - h.x, histH.y - h.y) <= 220 && distPointToSegment(histH.x, histH.y, sPrevX, sPrevY, seeker.x, seeker.y) < catchR && hasLineOfSight(seeker.x, seeker.y, histH.x, histH.y)) {
+          caught = true;
+          break;
+        }
+      }
     }
   }
   if (!caught) return false;
 
   h.stunTimer = 0; h.trapExposedTimer = 0; h.luckySpeedTimer = 0; h.luckyVisionTimer = 0; h.luckyExposedTimer = 0; h.luckyInvisTimer = 0;
+  h.vx = 0; h.vy = 0; h.moving = false;
   h.posHistory = [];
   if (h.hasItem) { h.hasItem = false; hostMaintainFlashlights(); }
   h.hearts = Math.max(0, (typeof h.hearts === 'number' ? h.hearts : HIDER_MAX_HEARTS) - 1);
@@ -1819,9 +2132,18 @@ function hostAcceptGuestPos(playerId, msg) {
   if (!p || p.isBot || msg.tpSeq !== p.tpSeq) return;
   const nowMs = performance.now();
   const prevX = p.x, prevY = p.y;
+  const prevMoving = !!p.moving;
+  const prevVx = p.vx || 0, prevVy = p.vy || 0;
+  const prevRxMs = p._lastPosRxMs || nowMs;
+  p._lastPosRxMs = nowMs;
+  if (typeof msg.viewTime === 'number' && !Number.isNaN(msg.viewTime)) {
+    p._lastViewTime = msg.viewTime;
+    p._lastViewTimeRxMs = nowMs;
+  }
   let acceptedPos = false;
+  let blockedX = false, blockedY = false;
   if (typeof msg.yaw === 'number' && !Number.isNaN(msg.yaw)) p.yaw = msg.yaw;
-  if (p.stunTimer > 0) { p.moving = false; return; }
+  if (p.stunTimer > 0) { p.moving = false; p.vx = 0; p.vy = 0; return; }
   if (typeof msg.moving === 'boolean') p.moving = msg.moving;
   if (typeof msg.x === 'number' && typeof msg.y === 'number' && !Number.isNaN(msg.x) && !Number.isNaN(msg.y)) {
     const physPhase = p.status === 'eliminated' ? 'playing' : hostRoom.phase;
@@ -1833,13 +2155,14 @@ function hostAcceptGuestPos(playerId, msg) {
       } else {
         // Thử tách từng trục X/Y để trượt sát tường không bao giờ bị vứt gói vị trí
         let movedAxis = false;
-        if (!collidesWithMap(msg.x, p.y, rCheck, physPhase, p)) { p.x = msg.x; movedAxis = true; }
-        if (!collidesWithMap(p.x, msg.y, rCheck, physPhase, p)) { p.y = msg.y; movedAxis = true; }
+        if (!collidesWithMap(msg.x, p.y, rCheck, physPhase, p)) { p.x = msg.x; movedAxis = true; } else blockedX = true;
+        if (!collidesWithMap(p.x, msg.y, rCheck, physPhase, p)) { p.y = msg.y; movedAxis = true; } else blockedY = true;
         if (movedAxis) acceptedPos = true;
         else if (jumpDist > 90) {
           if (nowMs - (p._lastSnapMs || 0) > 400) {
             p._lastSnapMs = nowMs;
             p.tpSeq++;
+            p.vx = 0; p.vy = 0;
             p.posHistory = [];
             hostFlushUrgentState();
           }
@@ -1850,11 +2173,40 @@ function hostAcceptGuestPos(playerId, msg) {
       if (nowMs - (p._lastSnapMs || 0) > 400) {
         p._lastSnapMs = nowMs;
         p.tpSeq++;
+        p.vx = 0; p.vy = 0;
         p.posHistory = [];
         hostFlushUrgentState();
       }
     }
   }
+  // Track smooth velocity for snapshot interpolation
+  if (!p.moving) {
+    p.vx = 0; p.vy = 0;
+  } else if (typeof msg.vx === 'number' && typeof msg.vy === 'number' && !Number.isNaN(msg.vx) && !Number.isNaN(msg.vy)) {
+    let vx = blockedX ? 0 : msg.vx;
+    let vy = blockedY ? 0 : msg.vy;
+    const spd = Math.hypot(vx, vy);
+    if (spd > 380) { vx = (vx / spd) * 380; vy = (vy / spd) * 380; }
+    p.vx = vx; p.vy = vy;
+  } else if (acceptedPos) {
+    const dtSec = Math.max(0.016, Math.min(0.25, (nowMs - prevRxMs) / 1000));
+    let rvx = (p.x - prevX) / dtSec, rvy = (p.y - prevY) / dtSec;
+    const spd = Math.hypot(rvx, rvy);
+    if (spd > 360) { rvx = (rvx / spd) * 360; rvy = (rvy / spd) * 360; }
+    p.vx = (p.vx || 0) * 0.35 + rvx * 0.65;
+    p.vy = (p.vy || 0) * 0.35 + rvy * 0.65;
+  }
+
+  // Detect abrupt movement edge (start/stop or >25 deg turn) -> push fast state update to everyone
+  let velocityTurned = false;
+  const prevSpd = Math.hypot(prevVx, prevVy);
+  const newSpd = Math.hypot(p.vx || 0, p.vy || 0);
+  if (prevSpd > 25 && newSpd > 25) {
+    const dot = (prevVx * p.vx + prevVy * p.vy) / (prevSpd * newSpd);
+    if (dot < 0.9063) velocityTurned = true;
+  }
+  const isEdge = !!msg._edge || (p.moving !== prevMoving) || velocityTurned;
+
   if (acceptedPos) {
     recordPlayerPosHistory(p, nowMs);
     if (hostRoom.phase === 'prep' || hostRoom.phase === 'playing') {
@@ -1873,10 +2225,31 @@ function hostAcceptGuestPos(playerId, msg) {
       } else if (p.role === 'seeker') {
         const players = Object.values(hostRoom.players);
         for (const h of players) {
-          hostCheckSeekerCatch(p, h, prevX, prevY, h.x, h.y, inFinalMin, nowMs);
+          hostCheckSeekerCatch(p, h, prevX, prevY, h.x, h.y, inFinalMin, nowMs, msg.viewTime);
         }
       }
     }
+  }
+  if (isEdge) hostScheduleEdgeSync();
+}
+
+function hostHandleCatchCheck(playerId, msg) {
+  if (!hostRoom || hostRoom.phase !== 'playing') return;
+  if (msg) hostAcceptGuestPos(playerId, msg);
+  if (!hostRoom || hostRoom.phase !== 'playing') return;
+  const seeker = hostRoom.players[playerId];
+  if (!seeker || seeker.role !== 'seeker' || seeker.blindTimer > 0 || seeker.stunTimer > 0) return;
+  const nowMs = performance.now();
+  const inFinalMin = (hostRoom.timer <= FINAL_MINUTE_SEC);
+  const viewTime = (msg && typeof msg.viewTime === 'number' && !Number.isNaN(msg.viewTime)) ? msg.viewTime : null;
+  if (msg && msg.targetId && hostRoom.players[msg.targetId]) {
+    const target = hostRoom.players[msg.targetId];
+    hostCheckSeekerCatch(seeker, target, seeker.x, seeker.y, target.x, target.y, inFinalMin, nowMs, viewTime);
+    return;
+  }
+  const players = Object.values(hostRoom.players);
+  for (const h of players) {
+    if (hostCheckSeekerCatch(seeker, h, seeker.x, seeker.y, h.x, h.y, inFinalMin, nowMs, viewTime)) break;
   }
 }
 
@@ -1888,7 +2261,7 @@ function hostHandleRescue(playerId, msg) {
   const rescuable = Object.values(hostRoom.players).filter(h => h.role === 'hider' && h.status === 'jailed' && h.lockTimer <= 0);
   if (rescuable.length > 0) {
     const names = rescuable.map(h => {
-      h.status = 'alive'; h.lockTimer = 0; h.graceTimer = 3.5; h.x = rescuer.x; h.y = rescuer.y; h.tpSeq++; h.posHistory = []; return h.name;
+      h.status = 'alive'; h.lockTimer = 0; h.graceTimer = 3.5; h.x = rescuer.x; h.y = rescuer.y; h.vx = 0; h.vy = 0; h.tpSeq++; h.posHistory = []; return h.name;
     });
     hostBroadcast({ type: 'toast', message: `🔓 ${rescuer.name} đã GIẢI CỨU ${names.join(', ')} khỏi Lồng Giam!`, style: 'success' });
     hostFlushUrgentState();
@@ -1906,24 +2279,49 @@ function hostHandleUseFlashlight(playerId, msg) {
 
   const nowMs = performance.now();
   const isGuestCaster = (playerId !== myId && !user.isBot);
+  const isHostCaster = (playerId === myId && !user.isBot);
+  const msgViewTime = (msg && typeof msg.viewTime === 'number' && !Number.isNaN(msg.viewTime)) ? msg.viewTime : null;
   const gPing = isGuestCaster && hostNetSession && hostNetSession.getGuestPing ? hostNetSession.getGuestPing(playerId) : null;
-  const rewindMs = isGuestCaster ? Math.min(300, Math.max(40, (typeof gPing === 'number' ? gPing : 100) * 0.85)) : 0;
-  const halfAngle = FLASH_HALF_ANGLE + (isGuestCaster ? 0.08 : 0);
+  const fallbackRewindMs = isGuestCaster ? Math.min(360, Math.max(125, (typeof gPing === 'number' ? gPing : 100) * 0.95 + 60)) : 0;
+  const halfAngle = FLASH_HALF_ANGLE + (isGuestCaster ? 0.08 : 0.04);
   const cosCut = Math.cos(halfAngle);
+  const closeCosCut = Math.cos(FLASH_HALF_ANGLE + 0.16);
   const fx = -Math.sin(user.yaw), fy = -Math.cos(user.yaw);
 
   const seekers = Object.values(hostRoom.players).filter(p => p.role === 'seeker');
   const hitNames = [];
   seekers.forEach(seeker => {
     const cands = [{ x: seeker.x, y: seeker.y }];
-    if (rewindMs > 0) cands.push(getPlayerPosAtTime(seeker, nowMs - rewindMs));
+    if (isGuestCaster) {
+      if (msgViewTime !== null) {
+        const clampedVT = Math.max(nowMs - 450, Math.min(nowMs, msgViewTime));
+        cands.push(getPlayerPosAtTime(seeker, clampedVT));
+      }
+      if (fallbackRewindMs > 0) {
+        cands.push(getPlayerPosAtTime(seeker, nowMs - fallbackRewindMs));
+      }
+    } else if (isHostCaster && seeker.id !== myId && !seeker.isBot) {
+      // Symmetrical Host-side lag compensation for high-ping moving Guest Seekers
+      if (interpClock.initialized && Number.isFinite(interpClock.renderServerTime)) {
+        cands.push(getPlayerPosAtTime(seeker, Math.max(nowMs - 450, Math.min(nowMs, interpClock.renderServerTime))));
+      }
+      const sPing = (hostNetSession && hostNetSession.getGuestPing) ? hostNetSession.getGuestPing(seeker.id) : null;
+      const hostRewindMs = Math.min(280, Math.max(60, (typeof sPing === 'number' ? sPing : 90) * 0.6));
+      cands.push(getPlayerPosAtTime(seeker, nowMs - hostRewindMs));
+      cands.push(getPlayerPosAtTime(seeker, nowMs - hostRewindMs * 0.5));
+    } else if (msgViewTime !== null && !user.isBot) {
+      const clampedVT = Math.max(nowMs - 450, Math.min(nowMs, msgViewTime));
+      cands.push(getPlayerPosAtTime(seeker, clampedVT));
+    }
+
     let hit = false;
     for (let ci = 0; ci < cands.length; ci++) {
       const sp = cands[ci];
       const dx = sp.x - user.x, dy = sp.y - user.y, dist = Math.hypot(dx, dy);
       if (dist <= FLASH_RANGE) {
         const dot = dist > 1 ? (dx * fx + dy * fy) / dist : 1;
-        if (dot >= cosCut && hasLineOfSight(user.x, user.y, sp.x, sp.y)) {
+        const reqCos = dist <= 95 ? closeCosCut : cosCut;
+        if (dot >= reqCos && hasLineOfSight(user.x, user.y, sp.x, sp.y)) {
           hit = true;
           break;
         }
@@ -1958,6 +2356,12 @@ function hostHandleBlaster(playerId, msg) {
   const bx = p.x + fx * spawnOffset;
   const by = p.y + fy * spawnOffset;
   const beamDist = BLASTER_RANGE;
+  const nowMs = performance.now();
+  let castRewindMs = 0;
+  if (msg && typeof msg.viewTime === 'number' && !Number.isNaN(msg.viewTime)) {
+    const clampedVT = Math.max(nowMs - 450, Math.min(nowMs, msg.viewTime));
+    castRewindMs = Math.max(0, Math.min(450, nowMs - clampedVT));
+  }
 
   if (!hostRoom.activeBlasters) hostRoom.activeBlasters = [];
   hostRoom.activeBlasters.push({
@@ -1967,6 +2371,7 @@ function hostHandleBlaster(playerId, msg) {
     elapsed: 0,
     chargeSec: BLASTER_CHARGE_SEC,
     beamSec: BLASTER_BEAM_SEC,
+    castRewindMs,
     hitIds: new Set()
   });
 
@@ -1993,6 +2398,12 @@ function hostHandleShadeSoul(playerId, msg) {
   const fx = -Math.sin(p.yaw), fy = -Math.cos(p.yaw);
   const sx = p.x + fx * 22;
   const sy = p.y + fy * 22;
+  const nowMs = performance.now();
+  let castRewindMs = 0;
+  if (msg && typeof msg.viewTime === 'number' && !Number.isNaN(msg.viewTime)) {
+    const clampedVT = Math.max(nowMs - 450, Math.min(nowMs, msg.viewTime));
+    castRewindMs = Math.max(0, Math.min(450, nowMs - clampedVT));
+  }
 
   if (!hostRoom.activeShadeSouls) hostRoom.activeShadeSouls = [];
   hostRoom.activeShadeSouls.push({
@@ -2003,6 +2414,7 @@ function hostHandleShadeSoul(playerId, msg) {
     traveled: 0,
     range: SHADE_SOUL_RANGE,
     speed: SHADE_SOUL_SPEED,
+    castRewindMs,
     hitIds: new Set()
   });
 
@@ -2208,6 +2620,7 @@ function hostExitMysteryRoom(p, outcome) {
   p.mysteryReturnPos = null;
   p.x = ret.x;
   p.y = ret.y;
+  p.vx = 0; p.vy = 0;
   p.tpSeq++;
   p.posHistory = [];
 
@@ -2272,6 +2685,7 @@ function hostHandleEventInteract(playerId, msg) {
       p.x = MYSTERY_ORIGIN_X;
       p.y = MYSTERY_START_Y;
       p.yaw = 0;
+      p.vx = 0; p.vy = 0;
       p.tpSeq++;
       p.posHistory = [];
       hostSendTo(p.id, { type: 'eventSound', kind: 'enterHall' });
@@ -2469,10 +2883,23 @@ function startHostGameLoop() {
         const px = p.x, py = p.y; updateBotAI(p, players, seekers, DT, pulseOn);
         const botSpd = getPlayerMoveSpeed(p, inFinalMin); moveWithCollision(p, p.input.dx * botSpd, p.input.dy * botSpd, DT, hostRoom.phase);
         p.moving = Math.hypot(p.x - px, p.y - py) > 0.5;
+        if (p.moving && DT > 0.001) {
+          let bvx = (p.x - px) / DT, bvy = (p.y - py) / DT;
+          const bSpd = Math.hypot(bvx, bvy);
+          if (bSpd > 360) { bvx = (bvx / bSpd) * 360; bvy = (bvy / bSpd) * 360; }
+          p.vx = bvx; p.vy = bvy;
+        } else {
+          p.vx = 0; p.vy = 0;
+        }
         prevPos[p.id] = { x: px, y: py };
         recordPlayerPosHistory(p, nowMs);
       } else {
+        if (!p.moving) { p.vx = 0; p.vy = 0; }
+        else if (p.id !== myId && p._lastPosRxMs && nowMs - p._lastPosRxMs > 220) {
+          p.vx *= 0.78; p.vy *= 0.78;
+        }
         const teleported = (p._loopPrevTpSeq !== p.tpSeq) || (typeof p._loopPrevX !== 'number') || (Math.hypot(p.x - p._loopPrevX, p.y - p._loopPrevY) > 220);
+        if (teleported) { p.posHistory = []; p.vx = 0; p.vy = 0; }
         const px = teleported ? p.x : p._loopPrevX;
         const py = teleported ? p.y : p._loopPrevY;
         p._loopPrevX = p.x; p._loopPrevY = p.y; p._loopPrevTpSeq = p.tpSeq;
@@ -2508,8 +2935,10 @@ function startHostGameLoop() {
         b.elapsed += DT;
         if (b.elapsed >= b.chargeSec && b.elapsed <= b.chargeSec + b.beamSec) {
           const casterIsGuest = (b.casterId !== myId && hostRoom.players[b.casterId] && !hostRoom.players[b.casterId].isBot);
+          const casterIsHost = (b.casterId === myId);
           const gPing = casterIsGuest && hostNetSession && hostNetSession.getGuestPing ? hostNetSession.getGuestPing(b.casterId) : null;
-          const rewindMs = casterIsGuest ? Math.min(200, Math.max(0, (typeof gPing === 'number' ? gPing : 80) * 0.75)) : 0;
+          const pingRewindMs = casterIsGuest ? Math.min(260, Math.max(40, (typeof gPing === 'number' ? gPing : 80) * 0.8)) : 0;
+          const baseRewindMs = Math.max(b.castRewindMs || 0, pingRewindMs);
           for (const target of players) {
             if (target.id === b.casterId || b.hitIds.has(target.id)) continue;
             const validTarget = (b.casterRole === 'seeker')
@@ -2517,8 +2946,14 @@ function startHostGameLoop() {
               : (target.role === 'seeker');
             if (validTarget) {
               let hit = distPointToBeam(target.x, target.y, b.x, b.y, b.yaw, b.beamDist) <= BLASTER_HIT_WIDTH + PLAYER_RADIUS;
-              if (!hit && rewindMs > 0) {
-                const tp = getPlayerPosAtTime(target, nowMs - rewindMs);
+              if (!hit && baseRewindMs > 0) {
+                const tp = getPlayerPosAtTime(target, nowMs - Math.min(450, baseRewindMs));
+                hit = distPointToBeam(tp.x, tp.y, b.x, b.y, b.yaw, b.beamDist) <= BLASTER_HIT_WIDTH + PLAYER_RADIUS;
+              }
+              if (!hit && casterIsHost && target.id !== myId && !target.isBot) {
+                const tPing = hostNetSession && hostNetSession.getGuestPing ? hostNetSession.getGuestPing(target.id) : null;
+                const tRewind = Math.min(220, Math.max(50, (typeof tPing === 'number' ? tPing : 80) * 0.55));
+                const tp = getPlayerPosAtTime(target, nowMs - tRewind);
                 hit = distPointToBeam(tp.x, tp.y, b.x, b.y, b.yaw, b.beamDist) <= BLASTER_HIT_WIDTH + PLAYER_RADIUS;
               }
               if (hit) {
@@ -2526,6 +2961,7 @@ function startHostGameLoop() {
                 target.stunTimer = BLASTER_STUN_DURATION;
                 target.stunSource = 'sans';
                 target.moving = false;
+                target.vx = 0; target.vy = 0;
                 target.tpSeq++;
                 target.posHistory = [];
                 hostSendTo(target.id, { type: 'stunned', duration: BLASTER_STUN_DURATION, source: 'sans' });
@@ -2558,8 +2994,10 @@ function startHostGameLoop() {
         s.y += s.fy * stepDist;
         s.traveled += stepDist;
         const casterIsGuest = (s.casterId !== myId && hostRoom.players[s.casterId] && !hostRoom.players[s.casterId].isBot);
+        const casterIsHost = (s.casterId === myId);
         const gPing = casterIsGuest && hostNetSession && hostNetSession.getGuestPing ? hostNetSession.getGuestPing(s.casterId) : null;
-        const rewindMs = casterIsGuest ? Math.min(200, Math.max(0, (typeof gPing === 'number' ? gPing : 80) * 0.75)) : 0;
+        const pingRewindMs = casterIsGuest ? Math.min(260, Math.max(40, (typeof gPing === 'number' ? gPing : 80) * 0.8)) : 0;
+        const baseRewindMs = Math.max(s.castRewindMs || 0, pingRewindMs);
 
         for (const target of players) {
           if (target.id === s.casterId || s.hitIds.has(target.id)) continue;
@@ -2568,8 +3006,14 @@ function startHostGameLoop() {
             : (target.role === 'seeker');
           if (validTarget) {
             let hit = distPointToBeam(target.x, target.y, prevX, prevY, s.yaw, Math.max(1, stepDist)) <= SHADE_SOUL_HIT_RADIUS + PLAYER_RADIUS;
-            if (!hit && rewindMs > 0) {
-              const tp = getPlayerPosAtTime(target, nowMs - rewindMs);
+            if (!hit && baseRewindMs > 0) {
+              const tp = getPlayerPosAtTime(target, nowMs - Math.min(450, baseRewindMs));
+              hit = distPointToBeam(tp.x, tp.y, prevX, prevY, s.yaw, Math.max(1, stepDist)) <= SHADE_SOUL_HIT_RADIUS + PLAYER_RADIUS;
+            }
+            if (!hit && casterIsHost && target.id !== myId && !target.isBot) {
+              const tPing = hostNetSession && hostNetSession.getGuestPing ? hostNetSession.getGuestPing(target.id) : null;
+              const tRewind = Math.min(220, Math.max(50, (typeof tPing === 'number' ? tPing : 80) * 0.55));
+              const tp = getPlayerPosAtTime(target, nowMs - tRewind);
               hit = distPointToBeam(tp.x, tp.y, prevX, prevY, s.yaw, Math.max(1, stepDist)) <= SHADE_SOUL_HIT_RADIUS + PLAYER_RADIUS;
             }
             if (hit) {
@@ -2577,6 +3021,7 @@ function startHostGameLoop() {
               target.stunTimer = SHADE_SOUL_STUN_DURATION;
               target.stunSource = 'knight';
               target.moving = false;
+              target.vx = 0; target.vy = 0;
               target.tpSeq++;
               target.posHistory = [];
               hostSendTo(target.id, { type: 'stunned', duration: SHADE_SOUL_STUN_DURATION, source: 'knight' });
@@ -2599,10 +3044,26 @@ function startHostGameLoop() {
       }
     }
 
-    if (performance.now() - (hostRoom._lastUrgentFlushMs || 0) >= 14) {
-      hostBroadcastGameState(false);
+    const lastBroadcastPush = Math.max(hostRoom._lastUrgentFlushMs || 0, hostRoom._lastEdgePushMs || 0);
+    if (performance.now() - lastBroadcastPush >= 14) {
+      hostBroadcastGameState(false, false);
     }
   }, 1000 / 30);
+}
+
+function hideAllEventAndLuckyHud() {
+  renderActiveEvent = null;
+  blackoutVignette.classList.add('hidden');
+  mysteryVignette.classList.add('hidden');
+  minimapOffline.classList.add('hidden');
+  luckyVignette.classList.add('hidden');
+  luckyVignette.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
+  hudEventBadge.classList.add('hidden');
+  hudEventBadge.classList.remove('ev-blackout', 'ev-signal', 'ev-door', 'ev-hall');
+  hudEventBadge._evKey = '';
+  hudLuckyBadge.classList.add('hidden');
+  hudLuckyBadge.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
+  hudLuckyBadge._luckyKey = '';
 }
 
 function handleClientPacket(data) {
@@ -2610,8 +3071,9 @@ function handleClientPacket(data) {
   if (data.type === 'lobbyUpdate') {
     gamePhase = data.phase; currentRoomCode = data.code; configuredDuration = data.matchDuration || 180;
     lobbyCodeEl.textContent = data.code; durationDisplay.textContent = formatClock(configuredDuration);
-    renderActiveEvent = null; renderTraps = [];
-    endOverlay.classList.add('hidden'); blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); seekerInvisVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); blackoutVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); mysteryVignette.classList.add('hidden'); minimapOffline.classList.add('hidden'); seekerSkillPicker.classList.add('hidden'); hudLuckyBadge._luckyKey = ''; hudEventBadge._evKey = '';
+    renderTraps = [];
+    hideAllEventAndLuckyHud();
+    endOverlay.classList.add('hidden'); blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); seekerInvisVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); seekerSkillPicker.classList.add('hidden');
     resetSeekerLights();
     luckyBlockLight.intensity = 0; luckyBlockLight.position.set(0, -100, 0);
     eventAccentLight.intensity = 0; eventAccentLight.position.set(0, -100, 0);
@@ -2650,9 +3112,17 @@ function handleClientPacket(data) {
     btnDurMinus.classList.toggle('hidden', !isHost); btnDurPlus.classList.toggle('hidden', !isHost);
     waitingHostText.classList.toggle('hidden', isHost);
   } else if (data.type === 'gameStarted') {
-    gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = false; xrayActive = false; renderActiveEvent = null; renderTraps = []; currentVisualMood = '';
+    gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = false; xrayActive = false; renderTraps = []; currentVisualMood = '';
     endOverlay.classList.add('hidden'); settingsOverlay.classList.add('hidden');
-    camYaw = 0; camPitch = 0; localPlayer = { x: 0, y: 0, tpSeq: -1, initialized: false, moving: false, lastSentMoving: false, stoppedAtMs: 0, wasInMysteryRoom: false, desyncSinceMs: 0, lastPickupCheckMs: 0, localFlashPendingUntilMs: 0 };
+    camYaw = 0; camPitch = 0;
+    localPlayer = {
+      x: 0, y: 0, vx: 0, vy: 0, tpSeq: -1, initialized: false,
+      moving: false, lastSentMoving: false, lastSentVx: 0, lastSentVy: 0,
+      lastSentDirX: 0, lastSentDirY: 0, lastKeyMask: 0, lastEdgeSendMs: 0,
+      lastCatchCheckMs: 0, stoppedAtMs: 0, wasInMysteryRoom: false,
+      desyncSinceMs: 0, lastPickupCheckMs: 0, localFlashPendingUntilMs: 0
+    };
+    resetInterpClock();
     activeMapGrid = decodeMapGrid(data.mapRows);
     if (!isHost) computeMapNavigationData(activeMapGrid);
     rebuildBackroomsWorld3D(activeMapGrid);
@@ -2678,22 +3148,26 @@ function handleClientPacket(data) {
     eventAccentLight.intensity = 0; eventAccentLight.position.set(0, -100, 0);
     stunOverlay.classList.add('hidden');
     for (const id in smoothPlayers) delete smoothPlayers[id];
-    boostVignette.classList.add('hidden'); seekerInvisVignette.classList.add('hidden'); blackoutVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); mysteryVignette.classList.add('hidden'); minimapOffline.classList.add('hidden'); seekerSkillPicker.classList.add('hidden');
-    hudLuckyBadge._luckyKey = ''; hudEventBadge._evKey = '';
+    hideAllEventAndLuckyHud();
+    boostVignette.classList.add('hidden'); seekerInvisVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); seekerSkillPicker.classList.add('hidden');
     hudDirty = true;
     showScreen(gameScreen); resize3D(); detectTouchControls(); showTemporarySwipeTip(); startGameBgm(true);
   } else if (data.type === 'gameState') {
     gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = !!data.isFinalMinute;
     xrayActive = !!data.xrayActive; xrayCountdown = data.xrayCountdown || 0;
-    renderPlayers = data.players; renderItems = data.items || []; renderLuckyBlock = data.luckyBlock || null; renderActiveEvent = data.activeEvent || null; renderTraps = data.traps || [];
+    renderPlayers = data.players; renderItems = data.items || []; renderLuckyBlock = data.luckyBlock || null;
+    renderActiveEvent = (gamePhase === 'playing') ? (data.activeEvent || null) : null;
+    renderTraps = data.traps || [];
     const nowRx = performance.now();
+    const pktSt = (typeof data.st === 'number' && !Number.isNaN(data.st)) ? data.st : getClientServerNow();
+    updateInterpArrival(pktSt, nowRx);
     const me = renderPlayers.find(p => p.id === myId);
     if (me && !isHost) {
       if (!me.hasItem) localPlayer.localFlashPendingUntilMs = 0;
       else if (nowRx < (localPlayer.localFlashPendingUntilMs || 0)) me.hasItem = false;
     }
     if (me && (!localPlayer.initialized || me.tpSeq !== localPlayer.tpSeq)) {
-      localPlayer.x = me.x; localPlayer.y = me.y; localPlayer.tpSeq = me.tpSeq; localPlayer.initialized = true;
+      localPlayer.x = me.x; localPlayer.y = me.y; localPlayer.vx = 0; localPlayer.vy = 0; localPlayer.tpSeq = me.tpSeq; localPlayer.initialized = true;
       localPlayer.desyncSinceMs = 0;
       if (me.inMysteryRoom && !localPlayer.wasInMysteryRoom) {
         // Vừa bước vào Hành Lang Phán Xét -> tự quay thẳng dọc hành lang tuyệt đẹp!
@@ -2702,7 +3176,7 @@ function handleClientPacket(data) {
       localPlayer.wasInMysteryRoom = !!me.inMysteryRoom;
     } else if (me) {
       localPlayer.wasInMysteryRoom = !!me.inMysteryRoom;
-      // Tự chữa lệch vị trí trên máy Guest chỉ sau khi đã dừng đủ lâu (> 2.2x ping) để không giật ngược khi vừa nhả phím
+      // Tự chữa lệch vị trí trên máy Guest chỉ sau khi đã dừng đủ lâu (> 2.0x ping) để không giật ngược khi vừa nhả phím
       if (!isHost && localPlayer.initialized && (gamePhase === 'prep' || gamePhase === 'playing')) {
         const drift = Math.hypot(me.x - localPlayer.x, me.y - localPlayer.y);
         const estPingMs = (guestNetSession && guestNetSession.getPingMs && typeof guestNetSession.getPingMs() === 'number') ? guestNetSession.getPingMs() : 80;
@@ -2725,27 +3199,70 @@ function handleClientPacket(data) {
     }
     renderPlayers.forEach(p => {
       const prev = smoothPlayers[p.id];
+      const pktHasNonZeroVel = (typeof p.vx === 'number' && typeof p.vy === 'number' && (p.vx !== 0 || p.vy !== 0));
       if (!prev) {
-        smoothPlayers[p.id] = { x: p.x, y: p.y, yaw: p.yaw, tx: p.x, ty: p.y, vx: 0, vy: 0, rxMs: nowRx, lastMovedMs: nowRx };
+        const ivx = (p.moving && pktHasNonZeroVel) ? p.vx : 0;
+        const ivy = (p.moving && pktHasNonZeroVel) ? p.vy : 0;
+        smoothPlayers[p.id] = {
+          x: p.x, y: p.y, yaw: p.yaw, tx: p.x, ty: p.y,
+          vx: ivx, vy: ivy, rxMs: nowRx, lastMovedMs: nowRx,
+          tpSeq: p.tpSeq, errX: 0, errY: 0, lastExtrapolating: false,
+          snapshots: [{ st: pktSt, x: p.x, y: p.y, yaw: p.yaw, vx: ivx, vy: ivy, moving: !!p.moving, tpSeq: p.tpSeq }]
+        };
       } else {
-        const dx = p.x - prev.tx, dy = p.y - prev.ty;
+        if (!prev.snapshots) prev.snapshots = [];
+        const lastSnap = prev.snapshots.length ? prev.snapshots[prev.snapshots.length - 1] : null;
+        const refX = lastSnap ? lastSnap.x : prev.tx;
+        const refY = lastSnap ? lastSnap.y : prev.ty;
+        const dx = p.x - refX, dy = p.y - refY;
         const stepDist = Math.hypot(dx, dy);
-        if (stepDist > 180) {
-          prev.x = p.x; prev.y = p.y; prev.vx = 0; prev.vy = 0;
+        const tpChanged = (typeof p.tpSeq === 'number' && typeof prev.tpSeq === 'number' && p.tpSeq !== prev.tpSeq);
+
+        if (tpChanged || stepDist > 220) {
+          prev.x = p.x; prev.y = p.y; prev.yaw = p.yaw;
+          prev.vx = 0; prev.vy = 0; prev.errX = 0; prev.errY = 0;
+          prev.lastExtrapolating = false;
           prev.lastMovedMs = nowRx;
-        } else if (p.moving && stepDist > 0.4) {
-          const dtSec = Math.max(0.016, Math.min(0.25, (nowRx - (prev.lastMovedMs || prev.rxMs || nowRx)) / 1000));
-          let rvx = dx / dtSec, rvy = dy / dtSec;
-          const spd = Math.hypot(rvx, rvy);
-          if (spd > 360) { rvx = (rvx / spd) * 360; rvy = (rvy / spd) * 360; }
-          prev.vx = prev.vx * 0.45 + rvx * 0.55;
-          prev.vy = prev.vy * 0.45 + rvy * 0.55;
-          prev.lastMovedMs = nowRx;
-        } else if (!p.moving || (nowRx - (prev.lastMovedMs || 0) > 105)) {
-          prev.vx *= 0.25;
-          prev.vy *= 0.25;
+          prev.snapshots = [{ st: pktSt, x: p.x, y: p.y, yaw: p.yaw, vx: 0, vy: 0, moving: !!p.moving, tpSeq: p.tpSeq }];
+        } else {
+          let svx = prev.vx || 0, svy = prev.vy || 0;
+          if (pktHasNonZeroVel && p.moving) {
+            let cvx = p.vx, cvy = p.vy;
+            const cspd = Math.hypot(cvx, cvy);
+            if (cspd > 380) { cvx = (cvx / cspd) * 380; cvy = (cvy / cspd) * 380; }
+            prev.vx = cvx; prev.vy = cvy;
+            svx = cvx; svy = cvy;
+            if (stepDist > 0.4) prev.lastMovedMs = nowRx;
+          } else if (p.moving && stepDist > 0.4) {
+            const dtMsSnap = (lastSnap && pktSt > lastSnap.st + 5) ? (pktSt - lastSnap.st) : (nowRx - (prev.lastMovedMs || prev.rxMs || nowRx));
+            const dtSec = Math.max(0.016, Math.min(0.25, dtMsSnap / 1000));
+            let rvx = dx / dtSec, rvy = dy / dtSec;
+            const spd = Math.hypot(rvx, rvy);
+            if (spd > 360) { rvx = (rvx / spd) * 360; rvy = (rvy / spd) * 360; }
+            prev.vx = prev.vx * 0.35 + rvx * 0.65;
+            prev.vy = prev.vy * 0.35 + rvy * 0.65;
+            svx = prev.vx; svy = prev.vy;
+            prev.lastMovedMs = nowRx;
+          } else if (!p.moving) {
+            prev.vx = 0; prev.vy = 0;
+            svx = 0; svy = 0;
+          } else {
+            // Duplicate tick while still moving: preserve velocity within 105ms grace, else decay
+            if (nowRx - (prev.lastMovedMs || 0) > 105) {
+              prev.vx *= 0.25; prev.vy *= 0.25;
+            }
+            svx = prev.vx; svy = prev.vy;
+          }
+
+          const snapObj = { st: pktSt, x: p.x, y: p.y, yaw: p.yaw, vx: svx, vy: svy, moving: !!p.moving, tpSeq: p.tpSeq };
+          if (!lastSnap || pktSt > lastSnap.st) {
+            prev.snapshots.push(snapObj);
+            while (prev.snapshots.length > 24) prev.snapshots.shift();
+          } else if (pktSt === lastSnap.st) {
+            prev.snapshots[prev.snapshots.length - 1] = snapObj;
+          }
         }
-        prev.tx = p.x; prev.ty = p.y; prev.rxMs = nowRx;
+        prev.tx = p.x; prev.ty = p.y; prev.rxMs = nowRx; prev.tpSeq = p.tpSeq;
       }
     });
     // Tự phục hồi nếu gói gameStarted bị rớt trên mạng yếu lúc chủ phòng bấm Bắt Đầu
@@ -2783,7 +3300,7 @@ function handleClientPacket(data) {
   else if (data.type === 'eventSound') playEventSound(data.kind);
   else if (data.type === 'toast') showToast(data.message, data.style || 'info');
   else if (data.type === 'gameEnded') {
-    gamePhase = 'ended'; isFinalMinute = false; xrayActive = false; renderActiveEvent = null; renderTraps = []; blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); seekerInvisVignette.classList.add('hidden'); luckyVignette.classList.add('hidden'); blackoutVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); mysteryVignette.classList.add('hidden'); minimapOffline.classList.add('hidden'); seekerSkillPicker.classList.add('hidden'); hudLuckyBadge._luckyKey = ''; hudEventBadge._evKey = '';
+    gamePhase = 'ended'; isFinalMinute = false; xrayActive = false; renderTraps = []; hideAllEventAndLuckyHud(); blindOverlay.style.opacity = '0'; stunOverlay.classList.add('hidden'); boostVignette.classList.add('hidden'); seekerInvisVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); seekerSkillPicker.classList.add('hidden');
     resetSeekerLights();
     luckyBlockLight.intensity = 0; luckyBlockLight.position.set(0, -100, 0);
     eventAccentLight.intensity = 0; eventAccentLight.position.set(0, -100, 0);
@@ -2958,6 +3475,7 @@ btnCreate.addEventListener('click', () => {
         }
       }
       else if (msg.type === 'pos' || msg.type === 'pickupCheck') hostAcceptGuestPos(peerId, msg);
+      else if (msg.type === 'catchCheck') hostHandleCatchCheck(peerId, msg);
       else if (msg.type === 'rescue') hostHandleRescue(peerId, msg);
       else if (msg.type === 'useItem') hostHandleUseFlashlight(peerId, msg);
       else if (msg.type === 'blaster') hostHandleBlaster(peerId, msg);
@@ -3008,7 +3526,7 @@ btnJoin.addEventListener('click', () => {
     name,
     skin: myCosmetics.skin,
     hat: myCosmetics.hat,
-    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 21
+    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 22
   }, {
     onProgress: (text) => {
       setMenuLoading(true, text);
@@ -3098,7 +3616,7 @@ btnStartGame.addEventListener('click', () => {
   list.forEach((p, idx) => {
     p.input = { dx: 0, dy: 0 }; p.hearts = HIDER_MAX_HEARTS; p.elimReason = ''; p.lockTimer = 0; p.graceTimer = 0; p.blindTimer = 0; p.stunTimer = 0; p.stunSource = 'sans'; p.blasterCooldown = 0; p.shadeCooldown = 0; p.boostTimer = 0; p.boostCooldown = 0; p.luckySpeedTimer = 0; p.luckyVisionTimer = 0; p.luckyExposedTimer = 0; p.luckyInvisTimer = 0; p.hasItem = false; p.inMysteryRoom = false; p.mysteryReturnPos = null; p.hasCloakSkill = false; p.cloakTimer = 0;
     p.seekerSkill = 'boost'; p.seekerInvisTimer = 0; p.seekerInvisCooldown = 0; p.seekerXrayTimer = 0; p.seekerXrayCooldown = 0; p.trapCount = SEEKER_TRAP_MAX_COUNT; p.trapExposedTimer = 0; p._lastTrapAtMs = 0;
-    p.posHistory = []; p._loopPrevX = undefined; p._loopPrevY = undefined;
+    p.posHistory = []; p.vx = 0; p.vy = 0; p._lastPosRxMs = 0; p._lastViewTime = null; p._lastViewTimeRxMs = 0; p._loopPrevX = undefined; p._loopPrevY = undefined;
     p.yaw = 0; p.tpSeq++;
     if (seekerSet.has(idx)) {
       p.role = 'seeker'; p.status = 'seeking';
@@ -3114,7 +3632,7 @@ btnStartGame.addEventListener('click', () => {
     else { p.role = 'hider'; p.status = 'alive'; const sp = spawns[sIdx % spawns.length] || { r: 1, c: 1 }; sIdx++; p.x = (sp.c + 0.5) * TILE_SIZE; p.y = (sp.r + 0.5) * TILE_SIZE; }
   });
 
-  hostRoom.items = []; hostRoom.traps = []; hostRoom.luckyBlock = null; hostRoom.luckySpawnTimer = LUCKY_FIRST_SPAWN_SEC; hostRoom.activeEvent = null; hostRoom.eventTimer = EVENT_INTERVAL_SEC; hostRoom.activeBlasters = []; hostRoom.activeShadeSouls = []; hostRoom._urgentSync = false; hostRoom._lastUrgentFlushMs = 0; hostMaintainFlashlights(); hostRoom.phase = 'prep'; hostRoom.timer = PREP_DURATION; hostRoom.finalMinuteAlerted = false;
+  hostRoom.items = []; hostRoom.traps = []; hostRoom.luckyBlock = null; hostRoom.luckySpawnTimer = LUCKY_FIRST_SPAWN_SEC; hostRoom.activeEvent = null; hostRoom.eventTimer = EVENT_INTERVAL_SEC; hostRoom.activeBlasters = []; hostRoom.activeShadeSouls = []; hostRoom._urgentSync = false; hostRoom._lastUrgentFlushMs = 0; hostRoom._lastEdgePushMs = 0; hostMaintainFlashlights(); hostRoom.phase = 'prep'; hostRoom.timer = PREP_DURATION; hostRoom.finalMinuteAlerted = false;
   hostBroadcast({ type: 'gameStarted', phase: 'prep', timer: PREP_DURATION, mapRows: encodeMapGrid(newMap) });
   hostBroadcast({
     type: 'toast',
@@ -3218,7 +3736,18 @@ window.addEventListener('mousemove', (e) => {
   queueMouseDelta(e.movementX || 0, e.movementY || 0);
 });
 
-function buildActionSnapshot() { return { x: Math.round(localPlayer.x * 10) / 10, y: Math.round(localPlayer.y * 10) / 10, yaw: Number(camYaw.toFixed(3)), moving: localPlayer.moving, tpSeq: localPlayer.tpSeq }; }
+function buildActionSnapshot() {
+  return {
+    x: Math.round(localPlayer.x * 10) / 10,
+    y: Math.round(localPlayer.y * 10) / 10,
+    vx: localPlayer.moving ? Math.round(localPlayer.vx || 0) : 0,
+    vy: localPlayer.moving ? Math.round(localPlayer.vy || 0) : 0,
+    yaw: Number(camYaw.toFixed(3)),
+    moving: localPlayer.moving,
+    tpSeq: localPlayer.tpSeq,
+    viewTime: getLocalViewTime()
+  };
+}
 function sendRescue() { const s = buildActionSnapshot(); if (isHost) hostHandleRescue(myId, s); else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'rescue', ...s }); }
 function sendUseFlashlight() {
   const me = renderPlayers.find(p => p.id === myId);
@@ -3623,6 +4152,10 @@ function updateHUD() {
   }
 
   // Hiển thị trạng thái Sự Kiện Ngẫu Nhiên đang diễn ra & Vignette
+  if (gamePhase !== 'playing') {
+    renderActiveEvent = null;
+    setElClass(minimapOffline, 'hidden', true);
+  }
   const isBlackoutForMe = !!(renderActiveEvent && renderActiveEvent.t === 'blackout' && me.role === 'hider' && me.status !== 'eliminated' && !inMystery && gamePhase === 'playing');
   setElClass(blackoutVignette, 'hidden', !isBlackoutForMe);
   setElClass(mysteryVignette, 'hidden', !(inMystery && gamePhase === 'playing'));
@@ -3651,17 +4184,19 @@ function updateHUD() {
       }
     }
   }
-  if (hudEventBadge._evKey !== evKey) {
-    hudEventBadge._evKey = evKey;
+  if (!evKey) {
+    hudEventBadge._evKey = '';
     hudEventBadge.classList.remove('ev-blackout', 'ev-signal', 'ev-door', 'ev-hall');
-    if (evKey) {
+    setElClass(hudEventBadge, 'hidden', true);
+  } else {
+    if (hudEventBadge._evKey !== evKey) {
+      hudEventBadge._evKey = evKey;
+      hudEventBadge.classList.remove('ev-blackout', 'ev-signal', 'ev-door', 'ev-hall');
       hudEventBadge.classList.remove('hidden');
       hudEventBadge.classList.add(evKey);
-    } else {
-      hudEventBadge.classList.add('hidden');
     }
+    setElText(hudEventBadge, evText);
   }
-  if (evKey) setElText(hudEventBadge, evText);
 
   // Hiển thị hiệu ứng Lucky Block hiện tại của riêng người chơi
   let luckyMode = '', luckySec = 0, luckyText = '';
@@ -3672,21 +4207,24 @@ function updateHUD() {
 
   const showLucky = !!(luckyMode && gamePhase === 'playing');
   const activeLuckyKey = showLucky ? luckyMode : '';
-  if (hudLuckyBadge._luckyKey !== activeLuckyKey) {
-    hudLuckyBadge._luckyKey = activeLuckyKey;
+  if (!showLucky) {
+    hudLuckyBadge._luckyKey = '';
     hudLuckyBadge.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
     luckyVignette.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
-    if (showLucky) {
+    setElClass(hudLuckyBadge, 'hidden', true);
+    setElClass(luckyVignette, 'hidden', true);
+  } else {
+    if (hudLuckyBadge._luckyKey !== activeLuckyKey) {
+      hudLuckyBadge._luckyKey = activeLuckyKey;
+      hudLuckyBadge.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
+      luckyVignette.classList.remove('lucky-speed', 'lucky-vision', 'lucky-exposed', 'lucky-invis');
       hudLuckyBadge.classList.remove('hidden');
       hudLuckyBadge.classList.add(luckyMode);
       luckyVignette.classList.remove('hidden');
       luckyVignette.classList.add(luckyMode);
-    } else {
-      hudLuckyBadge.classList.add('hidden');
-      luckyVignette.classList.add('hidden');
     }
+    setElText(hudLuckyBadge, luckyText);
   }
-  if (showLucky) setElText(hudLuckyBadge, luckyText);
 }
 
 function drawMinimap(mePos, meObj) {
@@ -4375,21 +4913,64 @@ function animate(now) {
     if (meObj.status === 'jailed') spd = HIDER_SPEED * 0.75;
     else if (meObj.status === 'eliminated') { spd = HIDER_SPEED * 1.15; physPhase = 'playing'; }
 
+    const keyMask = ((keys['w'] || keys['arrowup']) ? 1 : 0) | ((keys['s'] || keys['arrowdown']) ? 2 : 0) | (keys['a'] ? 4 : 0) | (keys['d'] ? 8 : 0);
     const wasMoving = localPlayer.moving;
     if (meObj.stunTimer > 0 && (meObj.role === 'seeker' || (meObj.role === 'hider' && meObj.status === 'alive'))) {
       localPlayer.moving = false;
+      localPlayer.vx = 0; localPlayer.vy = 0;
     } else {
       const proxy = { x: localPlayer.x, y: localPlayer.y, status: meObj.status, inMysteryRoom: !!meObj.inMysteryRoom };
       moveWithCollision(proxy, wDx * spd, wDy * spd, dt, physPhase);
       localPlayer.x = proxy.x; localPlayer.y = proxy.y;
-      localPlayer.moving = Math.hypot(localPlayer.x - prevX, localPlayer.y - prevY) > 0.15;
+      const movedDist = Math.hypot(localPlayer.x - prevX, localPlayer.y - prevY);
+      localPlayer.moving = movedDist > 0.15;
+      if (localPlayer.moving && dt > 0.001) {
+        let rvx = (localPlayer.x - prevX) / dt;
+        let rvy = (localPlayer.y - prevY) / dt;
+        const rSpd = Math.hypot(rvx, rvy);
+        if (rSpd > 380) { rvx = (rvx / rSpd) * 380; rvy = (rvy / rSpd) * 380; }
+        localPlayer.vx = Math.round(rvx);
+        localPlayer.vy = Math.round(rvy);
+      } else {
+        localPlayer.vx = 0; localPlayer.vy = 0;
+      }
     }
     if (wasMoving && !localPlayer.moving) localPlayer.stoppedAtMs = now;
 
+    // Detect immediate input edges (start/stop, key flip, or direction turn > 25 deg)
+    let curDirX = 0, curDirY = 0;
+    const curSpd = Math.hypot(localPlayer.vx, localPlayer.vy);
+    if (localPlayer.moving && curSpd > 5) {
+      curDirX = localPlayer.vx / curSpd;
+      curDirY = localPlayer.vy / curSpd;
+    }
+    const movingToggled = (localPlayer.moving !== localPlayer.lastSentMoving);
+    const keyFlipped = (keyMask !== (localPlayer.lastKeyMask || 0));
+    let dirTurned = false;
+    if (localPlayer.moving && localPlayer.lastSentMoving && curSpd > 5) {
+      const prevDirLen = Math.hypot(localPlayer.lastSentDirX || 0, localPlayer.lastSentDirY || 0);
+      if (prevDirLen > 0.5) {
+        const dot = curDirX * localPlayer.lastSentDirX + curDirY * localPlayer.lastSentDirY;
+        if (dot < 0.9063) dirTurned = true; // > 25 deg
+      }
+    }
+    const isInputEdge = movingToggled || dirTurned || keyFlipped;
+    localPlayer.lastKeyMask = keyMask;
+
     if (isHost && hostRoom && hostRoom.players[myId] && hostRoom.players[myId].tpSeq === localPlayer.tpSeq) {
-      const hp = hostRoom.players[myId]; hp.x = localPlayer.x; hp.y = localPlayer.y; hp.yaw = camYaw; hp.moving = localPlayer.moving;
+      const hp = hostRoom.players[myId];
+      hp.x = localPlayer.x; hp.y = localPlayer.y; hp.yaw = camYaw; hp.moving = localPlayer.moving;
+      hp.vx = localPlayer.moving ? localPlayer.vx : 0;
+      hp.vy = localPlayer.moving ? localPlayer.vy : 0;
+      if (isInputEdge) {
+        localPlayer.lastSentMoving = localPlayer.moving;
+        localPlayer.lastSentDirX = curDirX;
+        localPlayer.lastSentDirY = curDirY;
+        localPlayer.lastSentVx = localPlayer.vx;
+        localPlayer.lastSentVy = localPlayer.vy;
+        hostScheduleEdgeSync();
+      }
     } else if (!isHost && guestNetSession && guestNetSession.isOpen()) {
-      const movingToggled = (localPlayer.moving !== localPlayer.lastSentMoving);
       let nearPickup = false;
       if (now - (localPlayer.lastPickupCheckMs || 0) >= 140) {
         if (meObj.role === 'hider' && meObj.status === 'alive' && !meObj.hasItem && !meObj.secretChar && !meObj.inMysteryRoom) {
@@ -4401,14 +4982,58 @@ function animate(now) {
           if (Math.hypot(localPlayer.x - renderLuckyBlock.x, localPlayer.y - renderLuckyBlock.y) < 52) nearPickup = true;
         }
       }
-      if (nearPickup) {
+      // Lightweight Guest-Seeker catchCheck when local Seeker visually touches an alive Hider in LOS
+      let catchTargetId = null;
+      if (gamePhase === 'playing' && meObj.role === 'seeker' && (meObj.blindTimer || 0) <= 0 && (meObj.stunTimer || 0) <= 0 && (now - (localPlayer.lastCatchCheckMs || 0) >= 120)) {
+        const touchR = PLAYER_RADIUS * 2.55;
+        for (let hi = 0; hi < renderPlayers.length; hi++) {
+          const hp = renderPlayers[hi];
+          if (hp.id === myId || hp.role !== 'hider' || hp.status !== 'alive' || hp.inMysteryRoom || hp.grace || (hp.cloakTimer || 0) > 0) continue;
+          const spH = smoothPlayers[hp.id] || hp;
+          if (Math.hypot(localPlayer.x - spH.x, localPlayer.y - spH.y) < touchR && hasLineOfSight(localPlayer.x, localPlayer.y, spH.x, spH.y)) {
+            catchTargetId = hp.id;
+            break;
+          }
+        }
+      }
+
+      const gMode = guestNetSession.getMode ? guestNetSession.getMode() : 'relay';
+      const steadyInterval = (gMode === 'p2p' || gMode === 'peerjs') ? 16 : 33;
+
+      if (catchTargetId) {
+        localPlayer.lastCatchCheckMs = now;
+        lastPosSendMs = now;
+        localPlayer.lastSentMoving = localPlayer.moving;
+        localPlayer.lastSentDirX = curDirX;
+        localPlayer.lastSentDirY = curDirY;
+        localPlayer.lastSentVx = localPlayer.vx;
+        localPlayer.lastSentVy = localPlayer.vy;
+        guestNetSession.send({ type: 'catchCheck', targetId: catchTargetId, ...buildActionSnapshot(), _edge: true });
+      } else if (nearPickup) {
         localPlayer.lastPickupCheckMs = now;
         lastPosSendMs = now;
         localPlayer.lastSentMoving = localPlayer.moving;
+        localPlayer.lastSentDirX = curDirX;
+        localPlayer.lastSentDirY = curDirY;
+        localPlayer.lastSentVx = localPlayer.vx;
+        localPlayer.lastSentVy = localPlayer.vy;
         guestNetSession.send({ type: 'pickupCheck', ...buildActionSnapshot() });
-      } else if (movingToggled || now - lastPosSendMs >= 33) {
+      } else if (isInputEdge && (now - (localPlayer.lastEdgeSendMs || 0) >= 12)) {
+        localPlayer.lastEdgeSendMs = now;
         lastPosSendMs = now;
         localPlayer.lastSentMoving = localPlayer.moving;
+        localPlayer.lastSentDirX = curDirX;
+        localPlayer.lastSentDirY = curDirY;
+        localPlayer.lastSentVx = localPlayer.vx;
+        localPlayer.lastSentVy = localPlayer.vy;
+        guestNetSession.send({ type: 'pos', ...buildActionSnapshot(), _edge: true });
+      } else if (now - lastPosSendMs >= steadyInterval) {
+        lastPosSendMs = now;
+        localPlayer.lastSentMoving = localPlayer.moving;
+        localPlayer.lastSentDirX = curDirX;
+        localPlayer.lastSentDirY = curDirY;
+        localPlayer.lastSentVx = localPlayer.vx;
+        localPlayer.lastSentVy = localPlayer.vy;
         guestNetSession.send({ type: 'pos', ...buildActionSnapshot() });
       }
     }
@@ -4423,7 +5048,7 @@ function animate(now) {
   fpFlashlight.visible = !!(meObj && meObj.role === 'hider' && meObj.status === 'alive' && meObj.hasItem);
   if (fpFlashlight.visible) fpFlashlight.position.y = -0.30 + (localPlayer.moving ? Math.sin(t * 12) * 0.015 : Math.sin(t * 2.2) * 0.005);
 
-  const smoothAlpha = 1 - Math.exp(-22 * dt);
+  const renderServerT = advanceInterpClock(now, dt * 1000);
   activePlayerIds.clear();
   const viewerX = localPlayer.initialized ? localPlayer.x : (meObj ? meObj.x : 0);
   const viewerY = localPlayer.initialized ? localPlayer.y : (meObj ? meObj.y : 0);
@@ -4442,23 +5067,17 @@ function animate(now) {
       }
       return;
     }
-    const sp = smoothPlayers[p.id] || { x: p.x, y: p.y, yaw: p.yaw, tx: p.x, ty: p.y, vx: 0, vy: 0, rxMs: now, lastMovedMs: now };
-    let goalX = p.x, goalY = p.y;
-    if (p.moving && !p.inMysteryRoom && (sp.vx || sp.vy)) {
-      const estPing = isHost
-        ? (hostNetSession && hostNetSession.getGuestPing ? hostNetSession.getGuestPing(p.id) : null)
-        : (guestNetSession && guestNetSession.getPingMs ? guestNetSession.getPingMs() : null);
-      const estHalfRttSec = Math.max(0.012, Math.min(0.11, ((typeof estPing === 'number' ? estPing : (isHost ? 50 : 60)) / 2000)));
-      const leadSec = Math.min(0.13, Math.max(0, (now - (sp.rxMs || now)) / 1000) + estHalfRttSec * 0.72);
-      const pxPred = p.x + sp.vx * leadSec;
-      const pyPred = p.y + sp.vy * leadSec;
-      if (!collidesWithMap(pxPred, goalY, PLAYER_RADIUS - 2, gamePhase, p)) goalX = pxPred;
-      if (!collidesWithMap(goalX, pyPred, PLAYER_RADIUS - 2, gamePhase, p)) goalY = pyPred;
+    let sp = smoothPlayers[p.id];
+    if (!sp) {
+      sp = {
+        x: p.x, y: p.y, yaw: p.yaw, tx: p.x, ty: p.y,
+        vx: p.vx || 0, vy: p.vy || 0, rxMs: now, lastMovedMs: now,
+        tpSeq: p.tpSeq, errX: 0, errY: 0, lastExtrapolating: false,
+        snapshots: [{ st: renderServerT, x: p.x, y: p.y, yaw: p.yaw, vx: p.vx || 0, vy: p.vy || 0, moving: !!p.moving, tpSeq: p.tpSeq }]
+      };
+      smoothPlayers[p.id] = sp;
     }
-    if (Math.hypot(goalX - sp.x, goalY - sp.y) > 220) { sp.x = goalX; sp.y = goalY; }
-    else { sp.x += (goalX - sp.x) * smoothAlpha; sp.y += (goalY - sp.y) * smoothAlpha; }
-    let dyaw = p.yaw - sp.yaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-    sp.yaw += dyaw * smoothAlpha; smoothPlayers[p.id] = sp;
+    sampleRemotePlayerInterp(p, sp, renderServerT, dt);
     if (p.role === 'seeker' && !pHideLight) {
       seekerLightList.push({ x: sp.x, y: sp.y, theme: p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal') });
     }
