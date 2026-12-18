@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#121007" />
   <title>THE BACKROOMS 3D: Sinh Tồn 20 Người & Tủ Trang Phục</title>
-  <link rel="stylesheet" href="style.css?v=22" />
+  <link rel="stylesheet" href="style.css?v=23" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
 </head>
@@ -157,6 +157,71 @@
     <div id="blackout-vignette" class="hidden"></div>
     <div id="cloak-vignette" class="hidden"></div>
     <div id="mystery-vignette" class="hidden"></div>
+    <div id="totem-vignette" class="hidden"></div>
+
+    <div id="totem-pop-overlay" class="hidden" aria-hidden="true">
+      <div class="totem-pop-stage">
+        <div class="totem-pop-rays"></div>
+        <div class="totem-pop-sparks">
+          <span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <svg class="totem-pop-svg" viewBox="0 0 14 15" shape-rendering="crispEdges">
+          <rect x="4" y="0" width="6" height="1" fill="#b05915"/>
+          <rect x="3" y="1" width="1" height="1" fill="#b05915"/>
+          <rect x="10" y="1" width="1" height="1" fill="#b05915"/>
+          <rect x="3" y="2" width="1" height="10" fill="#9a480e"/>
+          <rect x="10" y="2" width="1" height="10" fill="#9a480e"/>
+          <rect x="0" y="7" width="5" height="1" fill="#b05915"/>
+          <rect x="9" y="7" width="5" height="1" fill="#b05915"/>
+          <rect x="0" y="8" width="1" height="1" fill="#b05915"/>
+          <rect x="13" y="8" width="1" height="1" fill="#9a480e"/>
+          <rect x="1" y="9" width="2" height="1" fill="#9a480e"/>
+          <rect x="11" y="9" width="2" height="1" fill="#9a480e"/>
+          <rect x="4" y="11" width="6" height="1" fill="#b05915"/>
+          <rect x="4" y="12" width="1" height="2" fill="#9a480e"/>
+          <rect x="9" y="12" width="1" height="2" fill="#9a480e"/>
+          <rect x="5" y="14" width="4" height="1" fill="#9a480e"/>
+          <rect x="4" y="1" width="6" height="2" fill="#f3df82"/>
+          <rect x="5" y="2" width="2" height="1" fill="#fbf6da"/>
+          <rect x="4" y="3" width="6" height="1" fill="#d48b36"/>
+          <rect x="6" y="3" width="1" height="1" fill="#f3df82"/>
+          <rect x="4" y="4" width="1" height="1" fill="#f7faf4"/>
+          <rect x="5" y="4" width="1" height="1" fill="#04e070"/>
+          <rect x="4" y="5" width="1" height="1" fill="#04e070"/>
+          <rect x="5" y="5" width="1" height="1" fill="#00b44b"/>
+          <rect x="8" y="4" width="1" height="1" fill="#f7faf4"/>
+          <rect x="9" y="4" width="1" height="1" fill="#04e070"/>
+          <rect x="8" y="5" width="1" height="1" fill="#04e070"/>
+          <rect x="9" y="5" width="1" height="1" fill="#00b44b"/>
+          <rect x="6" y="4" width="1" height="1" fill="#f3df82"/>
+          <rect x="7" y="4" width="1" height="1" fill="#d48b36"/>
+          <rect x="6" y="5" width="1" height="1" fill="#fbf6da"/>
+          <rect x="7" y="5" width="1" height="1" fill="#edd774"/>
+          <rect x="4" y="6" width="6" height="1" fill="#d48b36"/>
+          <rect x="6" y="6" width="1" height="1" fill="#f3df82"/>
+          <rect x="7" y="6" width="1" height="1" fill="#e3bb58"/>
+          <rect x="1" y="8" width="1" height="1" fill="#f3df82"/>
+          <rect x="2" y="8" width="1" height="1" fill="#d48b36"/>
+          <rect x="11" y="8" width="1" height="1" fill="#d48b36"/>
+          <rect x="12" y="8" width="1" height="1" fill="#e3bb58"/>
+          <rect x="5" y="7" width="4" height="1" fill="#d48b36"/>
+          <rect x="6" y="7" width="2" height="1" fill="#f3df82"/>
+          <rect x="4" y="8" width="6" height="3" fill="#e3bb58"/>
+          <rect x="4" y="8" width="1" height="3" fill="#f3df82"/>
+          <rect x="9" y="8" width="1" height="1" fill="#f3df82"/>
+          <rect x="6" y="8" width="2" height="1" fill="#d48b36"/>
+          <rect x="5" y="9" width="1" height="1" fill="#fbf6da"/>
+          <rect x="6" y="9" width="1" height="1" fill="#f3df82"/>
+          <rect x="8" y="9" width="1" height="1" fill="#d48b36"/>
+          <rect x="7" y="10" width="3" height="1" fill="#d48b36"/>
+          <rect x="5" y="12" width="4" height="2" fill="#d48b36"/>
+          <rect x="5" y="12" width="1" height="2" fill="#e3a84b"/>
+          <rect x="8" y="13" width="1" height="1" fill="#e3b558"/>
+        </svg>
+        <div class="totem-pop-label">✨ TOTEM BẤT TỬ! ✨</div>
+      </div>
+    </div>
 
     <div id="blind-overlay">
       <div class="blind-text">⚡ BỊ CHÓI ĐÈN PIN! ⚡</div>
@@ -190,6 +255,62 @@
         <div class="hud-box hidden" id="hud-lucky-badge">🎲 LUCKY</div>
         <div class="hud-box hidden" id="hud-event-badge">⚡ SỰ KIỆN</div>
         <div class="hud-box hidden" id="hud-cloak-badge">👻 TÀNG HÌNH [R]</div>
+        <div class="hud-box hidden" id="hud-totem-badge">
+          <svg class="totem-hud-svg" viewBox="0 0 14 15" shape-rendering="crispEdges" aria-hidden="true">
+            <rect x="4" y="0" width="6" height="1" fill="#b05915"/>
+            <rect x="3" y="1" width="1" height="1" fill="#b05915"/>
+            <rect x="10" y="1" width="1" height="1" fill="#b05915"/>
+            <rect x="3" y="2" width="1" height="10" fill="#9a480e"/>
+            <rect x="10" y="2" width="1" height="10" fill="#9a480e"/>
+            <rect x="0" y="7" width="5" height="1" fill="#b05915"/>
+            <rect x="9" y="7" width="5" height="1" fill="#b05915"/>
+            <rect x="0" y="8" width="1" height="1" fill="#b05915"/>
+            <rect x="13" y="8" width="1" height="1" fill="#9a480e"/>
+            <rect x="1" y="9" width="2" height="1" fill="#9a480e"/>
+            <rect x="11" y="9" width="2" height="1" fill="#9a480e"/>
+            <rect x="4" y="11" width="6" height="1" fill="#b05915"/>
+            <rect x="4" y="12" width="1" height="2" fill="#9a480e"/>
+            <rect x="9" y="12" width="1" height="2" fill="#9a480e"/>
+            <rect x="5" y="14" width="4" height="1" fill="#9a480e"/>
+            <rect x="4" y="1" width="6" height="2" fill="#f3df82"/>
+            <rect x="5" y="2" width="2" height="1" fill="#fbf6da"/>
+            <rect x="4" y="3" width="6" height="1" fill="#d48b36"/>
+            <rect x="6" y="3" width="1" height="1" fill="#f3df82"/>
+            <rect x="4" y="4" width="1" height="1" fill="#f7faf4"/>
+            <rect x="5" y="4" width="1" height="1" fill="#04e070"/>
+            <rect x="4" y="5" width="1" height="1" fill="#04e070"/>
+            <rect x="5" y="5" width="1" height="1" fill="#00b44b"/>
+            <rect x="8" y="4" width="1" height="1" fill="#f7faf4"/>
+            <rect x="9" y="4" width="1" height="1" fill="#04e070"/>
+            <rect x="8" y="5" width="1" height="1" fill="#04e070"/>
+            <rect x="9" y="5" width="1" height="1" fill="#00b44b"/>
+            <rect x="6" y="4" width="1" height="1" fill="#f3df82"/>
+            <rect x="7" y="4" width="1" height="1" fill="#d48b36"/>
+            <rect x="6" y="5" width="1" height="1" fill="#fbf6da"/>
+            <rect x="7" y="5" width="1" height="1" fill="#edd774"/>
+            <rect x="4" y="6" width="6" height="1" fill="#d48b36"/>
+            <rect x="6" y="6" width="1" height="1" fill="#f3df82"/>
+            <rect x="7" y="6" width="1" height="1" fill="#e3bb58"/>
+            <rect x="1" y="8" width="1" height="1" fill="#f3df82"/>
+            <rect x="2" y="8" width="1" height="1" fill="#d48b36"/>
+            <rect x="11" y="8" width="1" height="1" fill="#d48b36"/>
+            <rect x="12" y="8" width="1" height="1" fill="#e3bb58"/>
+            <rect x="5" y="7" width="4" height="1" fill="#d48b36"/>
+            <rect x="6" y="7" width="2" height="1" fill="#f3df82"/>
+            <rect x="4" y="8" width="6" height="3" fill="#e3bb58"/>
+            <rect x="4" y="8" width="1" height="3" fill="#f3df82"/>
+            <rect x="9" y="8" width="1" height="1" fill="#f3df82"/>
+            <rect x="6" y="8" width="2" height="1" fill="#d48b36"/>
+            <rect x="5" y="9" width="1" height="1" fill="#fbf6da"/>
+            <rect x="6" y="9" width="1" height="1" fill="#f3df82"/>
+            <rect x="8" y="9" width="1" height="1" fill="#d48b36"/>
+            <rect x="7" y="10" width="3" height="1" fill="#d48b36"/>
+            <rect x="5" y="12" width="4" height="2" fill="#d48b36"/>
+            <rect x="5" y="12" width="1" height="2" fill="#e3a84b"/>
+            <rect x="8" y="13" width="1" height="1" fill="#e3b558"/>
+          </svg>
+          <span id="hud-totem-text">TOTEM: SẴN SÀNG (BỊ ĐỘNG)</span>
+        </div>
       </div>
     </div>
 
@@ -329,9 +450,9 @@
     </div>
   </div>
 
-  <script src="config.js?v=22"></script>
-  <script src="net.js?v=22"></script>
-  <script src="model.js?v=22"></script>
-  <script src="game.js?v=22"></script>
+  <script src="config.js?v=23"></script>
+  <script src="net.js?v=23"></script>
+  <script src="model.js?v=23"></script>
+  <script src="game.js?v=23"></script>
 </body>
 </html>

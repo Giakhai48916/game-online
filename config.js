@@ -4,21 +4,21 @@ const FLASH_RANGE = 446;
 const FLASH_HALF_ANGLE = 0.70;
 const BLIND_DURATION = 5;
 const SEEKER_LIGHT_RANGE = 24;
-const SEEKER_SPEED = 236;
-const SEEKER_FINAL_SPEED = 272;
-const SEEKER_BOOST_SPEED = 315;
+const SEEKER_SPEED = 184;
+const SEEKER_FINAL_SPEED = 212;
+const SEEKER_BOOST_SPEED = 245;
 const SEEKER_BOOST_DURATION = 5;
 const SEEKER_BOOST_COOLDOWN = 25;
 const MULTI_SEEKER_MIN_PLAYERS = 11;    // > 10 người (11..20 người) -> 2 Người Bắt; <= 10 người -> 1 Người Bắt
 const SEEKER_INVIS_DURATION = 10;       // Kỹ năng Tàng Hình của Người Bắt: 10s
-const SEEKER_INVIS_COOLDOWN = 40;       // Hồi kỹ năng Tàng Hình: 40s
+const SEEKER_INVIS_COOLDOWN = 30;       // Hồi kỹ năng Tàng Hình: 30s
 const SEEKER_TRAP_MAX_COUNT = 5;        // Kỹ năng Đặt Bẫy: có sẵn 5 bẫy (không có hồi skill)
 const SEEKER_TRAP_STUN_SEC = 5;         // Đạp trúng bẫy: choáng 5s
 const SEEKER_TRAP_EXPOSE_SEC = 5;       // Đạp trúng bẫy: lộ vị trí 5s
 const SEEKER_TRAP_TRIGGER_RADIUS = 32;  // Bán kính kích hoạt bẫy
 const SEEKER_XRAY_DURATION = 7;         // Kỹ năng Nhìn Xuyên Thấu: 7s
 const SEEKER_XRAY_COOLDOWN = 40;        // Hồi kỹ năng Nhìn Xuyên Thấu: 40s
-const HIDER_SPEED = 206;
+const HIDER_SPEED = 160;
 const JAIL_LOCK_SECONDS = 20;
 const HIDER_MAX_HEARTS = 3;
 const MAX_ITEMS_TOTAL = 4;
@@ -43,12 +43,14 @@ const SHADE_SOUL_HIT_RADIUS = 56;
 
 // Hệ thống sự kiện ngẫu nhiên (mỗi 45s sau khi sự kiện trước kết thúc)
 const EVENT_INTERVAL_SEC = 45;
-const EVENT_PROB_BLACKOUT = 0.40;       // 40% Cúp điện
-const EVENT_PROB_SIGNAL_LOSS = 0.40;    // 40% Mất tín hiệu
-const EVENT_PROB_MYSTERY_DOOR = 0.20;   // 20% Cánh cửa bí ẩn
+const EVENT_PROB_BLACKOUT = 0.35;       // 35% Cúp điện
+const EVENT_PROB_SIGNAL_LOSS = 0.35;    // 35% Mất tín hiệu
+const EVENT_PROB_MYSTERY_DOOR = 0.30;   // 30% Cánh cửa bí ẩn
 const MYSTERY_DOOR_WAIT_SEC = 45;       // Thời gian cửa mở chờ người bước vào nếu chưa ai vào
 const MYSTERY_ROOM_TIME_LIMIT = 20;     // Ở quá 20s trong phòng bí ẩn sẽ mất 1 tim & bị đá ra
 const CLOAK_SKILL_DURATION = 10;        // Kỹ năng chủ động Tàng hình + Bất tử kéo dài 10s
+const TOTEM_DURATION = 5;               // Totem Bất Tử bị động: 5s bất tử + tăng tốc khi bị bắt
+const TOTEM_SPEED_MULT = 1.42;          // Hệ số tăng tốc trong 5s kích hoạt Totem Bất Tử
 const EVENT_INTERACT_DIST = 78;         // Khoảng cách tương tác sửa máy / mở cửa
 
 // Tọa độ không gian tách biệt của Hành Lang Phán Xét (Undertale Judgement Hall)
@@ -68,7 +70,7 @@ const PLAYER_RADIUS = 15;
 const PREP_DURATION = 15;
 const FINAL_MINUTE_SEC = 60;
 const XRAY_CYCLE_SEC = XRAY_ON_SEC + XRAY_OFF_SEC;
-const GAME_VERSION = 22;
+const GAME_VERSION = 23;
 const ROOM_PREFIX = 'br35-';
 
 const SKINS = [
@@ -111,25 +113,24 @@ const HATS = [
   { id: 'crown',    name: 'Vương Miện' }
 ];
 
-// Danh sách STUN công cộng đa khu vực (ưu tiên Cloudflare Anycast & AWS Singapore cho người chơi VN)
+// Danh sách STUN công cộng đa khu vực (đã đo live 30-38ms từ VN: AWS Singapore Twilio, Linode SG Metered, Google, Cloudflare)
 const ICE_SERVERS_STANDARD = [
-  { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:global.stun.twilio.com:3478' },
+  { urls: 'stun:stun.relay.metered.ca:80' },
   { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun.relay.metered.ca:80' }
+  { urls: 'stun:stun.cloudflare.com:3478' }
 ];
 
 // Tùy chọn: nếu bạn có tài khoản TURN riêng (VD: Metered.ca free 20GB/tháng hoặc Cloudflare TURN),
-// có thể thêm vào mảng dưới đây để P2P đi qua TURN thay vì WSS Relay khi gặp NAT đối xứng.
+// có thể thêm vào mảng dưới đây để P2P đi qua TURN thay vì WSS Relay khi gặp NAT đối xứng hoặc Wi-Fi chặn mDNS + NAT Hairpinning.
 const CUSTOM_TURN_SERVERS = [];
 
 // Các máy chủ tín hiệu & chuyển tiếp WSS (MQTT over WebSocket TLS) đua song song, chọn broker RTT thấp nhất
-// Giúp vào phòng tức thì ngay cả khi cùng Wi-Fi bị chặn mDNS/NAT Hairpinning (iPhone Safari) hoặc 4G/5G CGNAT
+// Đã loại bỏ test.mosquitto.org:8081 (timeout/1182ms) và thêm broker.connectmq.com (ổn định, jitter thấp)
 const WSS_RELAY_BROKERS = [
-  'wss://mqtt-dashboard.com:8884/mqtt',
+  'wss://broker.connectmq.com:8084/mqtt',
   'wss://broker.emqx.io:8084/mqtt',
-  'wss://test.mosquitto.org:8081/'
+  'wss://mqtt-dashboard.com:8884/mqtt'
 ];
 
 function getActiveIceServers() {

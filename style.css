@@ -1135,7 +1135,7 @@ input[type="range"] { width: 100%; accent-color: #e3c852; height: 24px; cursor: 
   inset: 0;
   pointer-events: none;
   z-index: 6;
-  background: radial-gradient(circle at center, rgba(0, 0, 0, 0) 24%, rgba(2, 2, 4, 0.72) 66%, rgba(0, 0, 0, 0.94) 100%);
+  background: radial-gradient(circle at center, rgba(0, 0, 0, 0) 32%, rgba(2, 2, 4, 0.58) 72%, rgba(0, 0, 0, 0.86) 100%);
 }
 
 #cloak-vignette {
@@ -1622,4 +1622,188 @@ input[type="range"] { width: 100%; accent-color: #e3c852; height: 24px; cursor: 
   border-color: #ff6b6b;
   color: #fecaca;
   background: rgba(68, 16, 20, 0.92);
+}
+
+/* =========================================================================
+   TOTEM BẤT TỬ (TOTEM OF UNDYING - BỊ ĐỘNG TỪ PHÒNG PHÁN XÉT)
+   ========================================================================= */
+
+#totem-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 7;
+  box-shadow: inset 0 0 110px rgba(250, 204, 21, 0.78), inset 0 0 38px rgba(16, 185, 129, 0.52);
+  animation: totemVignettePulse 0.45s infinite alternate;
+}
+@keyframes totemVignettePulse {
+  from { box-shadow: inset 0 0 80px rgba(245, 158, 11, 0.62), inset 0 0 24px rgba(16, 185, 129, 0.35); }
+  to { box-shadow: inset 0 0 130px rgba(254, 240, 138, 0.90), inset 0 0 46px rgba(52, 211, 153, 0.68); }
+}
+
+#hud-totem-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  background: rgba(54, 34, 8, 0.92);
+  border-color: #facc15;
+  color: #fef08a;
+}
+#hud-totem-badge.ready {
+  background: linear-gradient(135deg, #78350f, #ca8a04);
+  border-color: #fef08a;
+  color: #fffbeb;
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.92), inset 0 0 8px rgba(16, 185, 129, 0.25);
+}
+#hud-totem-badge.active-totem {
+  background: linear-gradient(135deg, #fde047 0%, #f59e0b 52%, #10b981 100%);
+  border-color: #ffffff;
+  color: #141004;
+  box-shadow: 0 0 22px rgba(253, 224, 71, 1), 0 0 14px rgba(16, 185, 129, 0.85);
+  animation: heartPulse 0.42s infinite alternate;
+}
+.totem-hud-svg {
+  width: 19px;
+  height: 20px;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.85));
+}
+
+#totem-pop-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 26;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at center, rgba(253, 224, 71, 0.22) 0%, rgba(16, 185, 129, 0.10) 40%, rgba(0, 0, 0, 0) 74%);
+}
+.totem-pop-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.totem-pop-rays {
+  position: absolute;
+  width: 310px;
+  height: 310px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(254, 240, 138, 0.55) 0deg 18deg,
+    transparent 18deg 45deg,
+    rgba(16, 185, 129, 0.42) 45deg 63deg,
+    transparent 63deg 90deg,
+    rgba(250, 204, 21, 0.55) 90deg 108deg,
+    transparent 108deg 135deg,
+    rgba(52, 211, 153, 0.42) 135deg 153deg,
+    transparent 153deg 180deg,
+    rgba(254, 240, 138, 0.55) 180deg 198deg,
+    transparent 198deg 225deg,
+    rgba(16, 185, 129, 0.42) 225deg 243deg,
+    transparent 243deg 270deg,
+    rgba(250, 204, 21, 0.55) 270deg 288deg,
+    transparent 288deg 315deg,
+    rgba(52, 211, 153, 0.42) 315deg 333deg,
+    transparent 333deg 360deg
+  );
+  -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.95) 18%, rgba(0, 0, 0, 0) 72%);
+  mask-image: radial-gradient(circle, rgba(0, 0, 0, 0.95) 18%, rgba(0, 0, 0, 0) 72%);
+  opacity: 0;
+  pointer-events: none;
+}
+#totem-pop-overlay.active .totem-pop-rays {
+  animation: totemRaysSpin 1.3s ease-out forwards;
+}
+.totem-pop-svg {
+  width: 158px;
+  height: 170px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 0 22px rgba(250, 204, 21, 0.98)) drop-shadow(0 0 42px rgba(16, 185, 129, 0.78));
+  opacity: 0;
+  pointer-events: none;
+}
+#totem-pop-overlay.active .totem-pop-svg {
+  animation: totemPopIcon 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.totem-pop-label {
+  margin-top: 10px;
+  font-size: 1.2rem;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #fef9c3;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92), 0 0 14px rgba(250, 204, 21, 0.98), 0 0 26px rgba(16, 185, 129, 0.85);
+  opacity: 0;
+  pointer-events: none;
+}
+#totem-pop-overlay.active .totem-pop-label {
+  animation: totemPopLabel 1.3s ease-out forwards;
+}
+.totem-pop-sparks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.totem-pop-sparks span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 2px;
+  background: #fde047;
+  box-shadow: 0 0 12px #fde047;
+  opacity: 0;
+}
+.totem-pop-sparks span:nth-child(even) {
+  background: #10b981;
+  box-shadow: 0 0 12px #34d399;
+}
+#totem-pop-overlay.active .totem-pop-sparks span:nth-child(1) { --tx: -135px; --ty: -95px; animation: totemSpark 1.15s ease-out forwards; }
+#totem-pop-overlay.active .totem-pop-sparks span:nth-child(2) { --tx: 135px; --ty: -95px; animation: totemSpark 1.15s ease-out 0.04s forwards; }
+#totem-pop-overlay.active .totem-pop-sparks span:nth-child(3) { --tx: -155px; --ty: 25px; animation: totemSpark 1.15s ease-out 0.06s forwards; }
+#totem-pop-overlay.active .totem-pop-sparks span:nth-child(4) { --tx: 155px; --ty: 25px; animation: totemSpark 1.15s ease-out 0.08s forwards; }
+#totem-pop-overlay.active .totem-pop-sparks span:nth-child(5) { --tx: -85px; --ty: -145px; animation: totemSpark 1.15s ease-out 0.05s forwards; }
+#totem-pop-overlay.active .totem-pop-sparks span:nth-child(6) { --tx: 85px; --ty: -145px; animation: totemSpark 1.15s ease-out 0.07s forwards; }
+#totem-pop-overlay.active .totem-pop-sparks span:nth-child(7) { --tx: -105px; --ty: 110px; animation: totemSpark 1.15s ease-out 0.09s forwards; }
+#totem-pop-overlay.active .totem-pop-sparks span:nth-child(8) { --tx: 105px; --ty: 110px; animation: totemSpark 1.15s ease-out 0.1s forwards; }
+
+@keyframes totemPopIcon {
+  0%   { opacity: 0; transform: translateY(150px) scale(0.24) rotate(-32deg); }
+  22%  { opacity: 1; transform: translateY(-10px) scale(1.24) rotate(14deg); }
+  45%  { opacity: 1; transform: translateY(0px) scale(1.02) rotate(-8deg); }
+  68%  { opacity: 1; transform: translateY(-6px) scale(1.12) rotate(4deg); }
+  100% { opacity: 0; transform: translateY(-65px) scale(1.42) rotate(0deg); }
+}
+@keyframes totemRaysSpin {
+  0%   { opacity: 0; transform: scale(0.3) rotate(0deg); }
+  25%  { opacity: 0.92; transform: scale(1.12) rotate(45deg); }
+  75%  { opacity: 0.65; transform: scale(1.25) rotate(135deg); }
+  100% { opacity: 0; transform: scale(1.5) rotate(190deg); }
+}
+@keyframes totemPopLabel {
+  0%   { opacity: 0; transform: translateY(20px) scale(0.8); }
+  22%  { opacity: 1; transform: translateY(0) scale(1.06); }
+  75%  { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-18px) scale(1.05); }
+}
+@keyframes totemSpark {
+  0%   { opacity: 0; transform: translate(0, 0) scale(0.4) rotate(0deg); }
+  18%  { opacity: 1; transform: translate(calc(var(--tx) * 0.45), calc(var(--ty) * 0.45)) scale(1.25) rotate(60deg); }
+  100% { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(0.25) rotate(220deg); }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .totem-hud-svg { width: 15px; height: 16px; }
+  .totem-pop-svg { width: 112px; height: 120px; }
+  .totem-pop-rays { width: 220px; height: 220px; }
+  .totem-pop-label { font-size: 0.96rem; }
 }
