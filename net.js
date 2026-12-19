@@ -1075,7 +1075,7 @@
           // NEVER overwrite guests[gid].brokerIdx with a discarded broker!
           if (guests[gid].brokerIdx === brokerIdx) {
             guests[gid].lastSeenMs = Date.now();
-            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 23, st: monoNow() } });
+            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 24, st: monoNow() } });
             if (cb.onGuestResync) cb.onGuestResync(gid);
           }
           return;
@@ -1113,7 +1113,7 @@
         publishToGuestBroker(g, {
           hs: hostSessionId,
           k: 'welcome',
-          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 23, st: monoNow() }
+          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 24, st: monoNow() }
         });
         updateHostBadge();
         cb.onGuestJoined && cb.onGuestJoined(gid, joinInfo);

@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#121007" />
   <title>THE BACKROOMS 3D: Sinh Tồn 20 Người & Tủ Trang Phục</title>
-  <link rel="stylesheet" href="style.css?v=23" />
+  <link rel="stylesheet" href="style.css?v=24" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
 </head>
@@ -21,6 +21,7 @@
         <h1 class="title">THE BACKROOMS 3D</h1>
         <p class="subtitle">MÊ CUNG NGẪU NHIÊN 35&times;35 &bull; 20 NGƯỜI &bull; 24 MÀU SKIN</p>
         <div class="top-corner-btns">
+          <button id="btn-menu-bgm" type="button" class="btn-corner" title="Bật / Tắt nhạc nền">🎵</button>
           <button id="btn-menu-settings" type="button" class="btn-corner">⚙️</button>
           <button id="btn-menu-fs" type="button" class="btn-corner">⛶ Full</button>
         </div>
@@ -82,6 +83,7 @@
         <span class="room-code-wrap">MÃ PHÒNG: <strong id="lobby-room-code">----</strong> <span id="lobby-net-status" class="net-dot online" title="Trạng thái kết nối máy chủ phòng">●</span><span id="lobby-net-mode" class="net-mode-tag hidden"></span></span>
         <div style="display:flex; gap:5px;">
           <button id="btn-copy-code" class="btn-small">Sao chép</button>
+          <button id="btn-lobby-bgm" type="button" class="btn-small" title="Bật / Tắt nhạc nền">🎵</button>
           <button id="btn-lobby-settings" class="btn-small">⚙️</button>
           <button id="btn-lobby-fs" class="btn-small">⛶ Full</button>
         </div>
@@ -450,9 +452,9 @@
     </div>
   </div>
 
-  <script src="config.js?v=23"></script>
-  <script src="net.js?v=23"></script>
-  <script src="model.js?v=23"></script>
-  <script src="game.js?v=23"></script>
+  <script src="config.js?v=24"></script>
+  <script src="net.js?v=24"></script>
+  <script src="model.js?v=24"></script>
+  <script src="game.js?v=24"></script>
 </body>
 </html>

@@ -183,40 +183,95 @@ function preloadSkillAudios() {
   shadeSoulSfx.preload();
 }
 
-// Nhạc nền chơi game (TEMPOREX - Numbers loop -> bgm.mp3)
-// Không tải trước 7MB nhạc nền ngay tại màn hình menu để tránh nghẽn băng thông lúc kết nối phòng
-const gameBgmAudio = new Audio('./bgm.mp3');
-gameBgmAudio.loop = true;
-gameBgmAudio.preload = 'none';
+// Nhạc nền giao diện / phòng chờ (lobby-bgm.m4a) và 2 bài nhạc trong trận chọn ngẫu nhiên (bgm.mp3 / supermega.mp3)
+// Không tải trước nhạc nền trong trận ngay tại màn hình menu để tránh nghẽn băng thông lúc kết nối phòng
+var LOBBY_BGM_TRACK = 'lobby-bgm.m4a';
+var MATCH_BGM_TRACKS = ['bgm.mp3', 'supermega.mp3'];
+
+var lobbyBgmAudio = new Audio(LOBBY_BGM_TRACK);
+lobbyBgmAudio.loop = true;
+lobbyBgmAudio.preload = 'metadata';
+
+var bgmAudio = new Audio(MATCH_BGM_TRACKS[0]);
+bgmAudio.loop = true;
+bgmAudio.preload = 'none';
+var gameBgmAudio = bgmAudio;
+var activeMatchBgmIdx = 0;
+
+let lobbyBgmShouldPlay = true;
 let gameBgmShouldPlay = false;
+
+function safePlayAudio(audioEl, shouldPlayCheck) {
+  if (!audioEl) return;
+  try {
+    const p = audioEl.play();
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        if (shouldPlayCheck && !shouldPlayCheck()) {
+          try { audioEl.pause(); audioEl.currentTime = 0; } catch (e) {}
+        }
+      }).catch(() => {});
+    }
+  } catch (e) {}
+}
 
 function applyBgmVolume() {
   const effectiveVol = userSettings.bgmMuted ? 0 : Math.max(0, Math.min(1, userSettings.bgmVol));
-  gameBgmAudio.volume = effectiveVol;
-  const btnBgm = document.getElementById('btn-hud-bgm');
-  if (btnBgm) {
-    btnBgm.textContent = (userSettings.bgmMuted || userSettings.bgmVol <= 0.001) ? '🔇' : '🎵';
-  }
+  bgmAudio.volume = effectiveVol;
+  lobbyBgmAudio.volume = effectiveVol;
+  const icon = (userSettings.bgmMuted || userSettings.bgmVol <= 0.001) ? '🔇' : '🎵';
+  ['btn-menu-bgm', 'btn-lobby-bgm', 'btn-hud-bgm'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) btn.textContent = icon;
+  });
 }
 
-function startGameBgm(restart = false) {
+function startLobbyBgm(restart = false) {
+  stopGameBgm();
+  lobbyBgmShouldPlay = true;
+  applyBgmVolume();
+  if (restart) {
+    try { lobbyBgmAudio.currentTime = 0; } catch (e) {}
+  }
+  if (userSettings.bgmMuted || userSettings.bgmVol <= 0.001) return;
+  if (!restart && !lobbyBgmAudio.paused) return;
+  safePlayAudio(lobbyBgmAudio, () => lobbyBgmShouldPlay && !gameBgmShouldPlay && !userSettings.bgmMuted && userSettings.bgmVol > 0.001);
+}
+
+function stopLobbyBgm() {
+  lobbyBgmShouldPlay = false;
+  try {
+    lobbyBgmAudio.pause();
+    lobbyBgmAudio.currentTime = 0;
+  } catch (e) {}
+}
+
+function startGameBgm(restart = false, trackIdx) {
+  stopLobbyBgm();
+  if (typeof trackIdx === 'number' && trackIdx >= 0 && trackIdx < MATCH_BGM_TRACKS.length) {
+    const nextIdx = Math.floor(trackIdx);
+    if (nextIdx !== activeMatchBgmIdx || !bgmAudio.getAttribute('src')) {
+      try { bgmAudio.pause(); } catch (e) {}
+      activeMatchBgmIdx = nextIdx;
+      bgmAudio.src = MATCH_BGM_TRACKS[activeMatchBgmIdx];
+      restart = true;
+    }
+  }
   gameBgmShouldPlay = true;
   applyBgmVolume();
   if (restart) {
-    try { gameBgmAudio.currentTime = 0; } catch (e) {}
+    try { bgmAudio.currentTime = 0; } catch (e) {}
   }
   if (userSettings.bgmMuted || userSettings.bgmVol <= 0.001) return;
-  try {
-    const p = gameBgmAudio.play();
-    if (p && typeof p.catch === 'function') p.catch(() => {});
-  } catch (e) {}
+  if (!restart && !bgmAudio.paused) return;
+  safePlayAudio(bgmAudio, () => gameBgmShouldPlay && !userSettings.bgmMuted && userSettings.bgmVol > 0.001);
 }
 
 function stopGameBgm() {
   gameBgmShouldPlay = false;
   try {
-    gameBgmAudio.pause();
-    gameBgmAudio.currentTime = 0;
+    bgmAudio.pause();
+    bgmAudio.currentTime = 0;
   } catch (e) {}
 }
 
@@ -471,19 +526,24 @@ function playTotemPopSound() {
   } catch (e) {}
 }
 
-function unlockGameAudio() {
+function unlockGameAudio(e) {
   const ctx = getSharedAudioCtx();
   if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
   preloadSkillAudios();
-  if (gameBgmShouldPlay && gameBgmAudio.paused && !userSettings.bgmMuted && userSettings.bgmVol > 0.001) {
+  if (e && e.target && typeof e.target.closest === 'function' && e.target.closest('#btn-menu-bgm, #btn-lobby-bgm, #btn-hud-bgm')) {
+    return;
+  }
+  if (userSettings.bgmMuted || userSettings.bgmVol <= 0.001) return;
+  if (gameBgmShouldPlay && bgmAudio.paused) {
+    stopLobbyBgm();
     applyBgmVolume();
-    try {
-      const p = gameBgmAudio.play();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    } catch (e) {}
+    safePlayAudio(bgmAudio, () => gameBgmShouldPlay && !userSettings.bgmMuted && userSettings.bgmVol > 0.001);
+  } else if (lobbyBgmShouldPlay && !gameBgmShouldPlay && lobbyBgmAudio.paused) {
+    applyBgmVolume();
+    safePlayAudio(lobbyBgmAudio, () => lobbyBgmShouldPlay && !gameBgmShouldPlay && !userSettings.bgmMuted && userSettings.bgmVol > 0.001);
   }
 }
-['pointerdown', 'touchstart', 'keydown'].forEach(ev => {
+['pointerdown', 'click', 'touchstart', 'keydown'].forEach(ev => {
   window.addEventListener(ev, unlockGameAudio, { passive: true });
 });
 preloadSkillAudios();
@@ -664,6 +724,7 @@ function syncSettingsUI() {
   applyBgmVolume();
 }
 syncSettingsUI();
+startLobbyBgm(false);
 
 function openSettingsModal(e) {
   if (e) e.stopPropagation();
@@ -708,23 +769,38 @@ if (sliderBgmVol) {
     if (userSettings.bgmVol > 0) userSettings.bgmMuted = false;
     if (valBgmVol) valBgmVol.textContent = Math.round(userSettings.bgmVol * 100) + '%';
     applyBgmVolume();
-    if (gameBgmShouldPlay && gameBgmAudio.paused && userSettings.bgmVol > 0) startGameBgm(false);
-    else if (userSettings.bgmVol <= 0.001) { try { gameBgmAudio.pause(); } catch (e) {} }
+    if (userSettings.bgmVol <= 0.001) {
+      try { bgmAudio.pause(); } catch (e) {}
+      try { lobbyBgmAudio.pause(); } catch (e) {}
+    } else if (gameBgmShouldPlay && bgmAudio.paused) {
+      startGameBgm(false);
+    } else if (lobbyBgmShouldPlay && !gameBgmShouldPlay && lobbyBgmAudio.paused) {
+      startLobbyBgm(false);
+    }
     persistSettings();
   });
 }
-const btnHudBgm = document.getElementById('btn-hud-bgm');
-if (btnHudBgm) {
-  btnHudBgm.addEventListener('click', (e) => {
-    e.stopPropagation();
-    userSettings.bgmMuted = !userSettings.bgmMuted;
-    if (!userSettings.bgmMuted && userSettings.bgmVol <= 0.001) userSettings.bgmVol = 0.40;
-    applyBgmVolume();
-    if (userSettings.bgmMuted) { try { gameBgmAudio.pause(); } catch (err) {} }
-    else if (gameBgmShouldPlay) startGameBgm(false);
-    persistSettings();
-  });
+function toggleBgmMute(e) {
+  if (e) e.stopPropagation();
+  userSettings.bgmMuted = !userSettings.bgmMuted;
+  if (!userSettings.bgmMuted && userSettings.bgmVol <= 0.001) userSettings.bgmVol = 0.40;
+  if (sliderBgmVol) sliderBgmVol.value = userSettings.bgmVol;
+  if (valBgmVol) valBgmVol.textContent = Math.round(userSettings.bgmVol * 100) + '%';
+  applyBgmVolume();
+  if (userSettings.bgmMuted) {
+    try { bgmAudio.pause(); } catch (err) {}
+    try { lobbyBgmAudio.pause(); } catch (err) {}
+  } else if (gameBgmShouldPlay) {
+    startGameBgm(false);
+  } else if (lobbyBgmShouldPlay) {
+    startLobbyBgm(false);
+  }
+  persistSettings();
 }
+['btn-menu-bgm', 'btn-lobby-bgm', 'btn-hud-bgm'].forEach(id => {
+  const btn = document.getElementById(id);
+  if (btn) btn.addEventListener('click', toggleBgmMute);
+});
 
 document.querySelectorAll('.preset-btn').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -738,7 +814,10 @@ document.getElementById('btn-reset-settings').addEventListener('click', () => {
   userSettings = { touchSens: 1.0, mouseSens: 1.0, invertY: false, lowLatency: false, bgmVol: 0.40, bgmMuted: false };
   applyGraphicsQuality();
   if (typeof resize3D === 'function') resize3D();
-  syncSettingsUI(); persistSettings();
+  syncSettingsUI();
+  if (gameBgmShouldPlay && bgmAudio.paused) startGameBgm(false);
+  else if (lobbyBgmShouldPlay && !gameBgmShouldPlay && lobbyBgmAudio.paused) startLobbyBgm(false);
+  persistSettings();
 });
 document.getElementById('btn-close-settings').addEventListener('click', closeSettingsModal);
 
@@ -1878,6 +1957,12 @@ function showScreen(sc) {
   [menuScreen, lobbyScreen, gameScreen].forEach(s => s.classList.remove('active'));
   sc.classList.add('active');
   if (sc !== gameScreen && document.pointerLockElement) document.exitPointerLock();
+  if (sc === menuScreen || sc === lobbyScreen) {
+    stopGameBgm();
+    startLobbyBgm(false);
+  } else if (sc === gameScreen) {
+    stopLobbyBgm();
+  }
 }
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -3389,7 +3474,8 @@ function handleClientPacket(data) {
     hideAllEventAndLuckyHud();
     boostVignette.classList.add('hidden'); seekerInvisVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); seekerSkillPicker.classList.add('hidden');
     hudDirty = true;
-    showScreen(gameScreen); resize3D(); detectTouchControls(); showTemporarySwipeTip(); startGameBgm(true);
+    const matchTrackIdx = (data.bgmTrack === 0 || data.bgmTrack === 1) ? data.bgmTrack : (Math.random() < 0.5 ? 0 : 1);
+    showScreen(gameScreen); resize3D(); detectTouchControls(); showTemporarySwipeTip(); startGameBgm(true, matchTrackIdx);
   } else if (data.type === 'gameState') {
     gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = !!data.isFinalMinute;
     xrayActive = !!data.xrayActive; xrayCountdown = data.xrayCountdown || 0;
@@ -3555,6 +3641,7 @@ function handleClientPacket(data) {
     activeTotemBursts3D.length = 0;
     releaseAllFxLights();
     stopGameBgm();
+    stopLobbyBgm();
     settingsOverlay.classList.add('hidden'); if (document.pointerLockElement) document.exitPointerLock();
     const myRes = data.results.find(r => r.id === myId);
     if (myRes) { endPersonalTitle.textContent = myRes.outcome === 'win' ? '🏆 BẠN ĐÃ CHIẾN THẮNG!' : '💀 BẠN ĐÃ THUA CUỘC!'; endPersonalTitle.style.color = myRes.outcome === 'win' ? '#4ade80' : '#ff6b6b'; }
@@ -3665,6 +3752,7 @@ function resetPreviousNetworkSession() {
 }
 
 btnCreate.addEventListener('click', () => {
+  startLobbyBgm(false);
   const name = nameInput.value.trim(); if (!name) { menuError.textContent = 'Vui lòng nhập tên của bạn!'; return; }
   try { localStorage.setItem('br3d_name', name); } catch (e) {}
 
@@ -3682,7 +3770,7 @@ btnCreate.addEventListener('click', () => {
       updateHudNetPing('host', 0);
       if (!hostRoom || hostRoom.code !== code) {
         hostRoom = {
-          code, hostId, phase: 'lobby', timer: 0, matchDuration: 180, finalMinuteAlerted: false,
+          code, hostId, phase: 'lobby', timer: 0, matchDuration: 180, finalMinuteAlerted: false, bgmTrack: 0,
           items: [], luckyBlock: null, luckySpawnTimer: LUCKY_FIRST_SPAWN_SEC,
           activeEvent: null, eventTimer: EVENT_INTERVAL_SEC,
           activeBlasters: [], activeShadeSouls: [],
@@ -3744,7 +3832,7 @@ btnCreate.addEventListener('click', () => {
       else if (msg.type === 'useCloak') hostHandleUseCloak(peerId, msg);
       else if (msg.type === 'reqMap') {
         if ((hostRoom.phase === 'prep' || hostRoom.phase === 'playing') && activeMapGrid.length > 0) {
-          hostSendTo(peerId, { type: 'gameStarted', phase: hostRoom.phase, timer: Math.ceil(hostRoom.timer), mapRows: encodeMapGrid(activeMapGrid) });
+          hostSendTo(peerId, { type: 'gameStarted', phase: hostRoom.phase, timer: Math.ceil(hostRoom.timer), mapRows: encodeMapGrid(activeMapGrid), bgmTrack: typeof hostRoom.bgmTrack === 'number' ? hostRoom.bgmTrack : 0 });
         }
       }
     },
@@ -3769,6 +3857,7 @@ btnCreate.addEventListener('click', () => {
 });
 
 btnJoin.addEventListener('click', () => {
+  startLobbyBgm(false);
   const name = nameInput.value.trim();
   const code = sanitizeRoomCode(roomCodeInput.value);
   roomCodeInput.value = code;
@@ -3784,7 +3873,7 @@ btnJoin.addEventListener('click', () => {
     name,
     skin: myCosmetics.skin,
     hat: myCosmetics.hat,
-    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 23
+    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 24
   }, {
     onProgress: (text) => {
       setMenuLoading(true, text);
@@ -3890,8 +3979,16 @@ btnStartGame.addEventListener('click', () => {
     else { p.role = 'hider'; p.status = 'alive'; const sp = spawns[sIdx % spawns.length] || { r: 1, c: 1 }; sIdx++; p.x = (sp.c + 0.5) * TILE_SIZE; p.y = (sp.r + 0.5) * TILE_SIZE; }
   });
 
+  let chosenBgmTrack;
+  if (hostRoom._forceBgmTrack === 0 || hostRoom._forceBgmTrack === 1) {
+    chosenBgmTrack = hostRoom._forceBgmTrack;
+    delete hostRoom._forceBgmTrack;
+  } else {
+    chosenBgmTrack = Math.random() < 0.5 ? 0 : 1;
+  }
+  hostRoom.bgmTrack = chosenBgmTrack;
   hostRoom.items = []; hostRoom.traps = []; hostRoom.luckyBlock = null; hostRoom.luckySpawnTimer = LUCKY_FIRST_SPAWN_SEC; hostRoom.activeEvent = null; hostRoom.eventTimer = EVENT_INTERVAL_SEC; hostRoom.activeBlasters = []; hostRoom.activeShadeSouls = []; hostRoom._urgentSync = false; hostRoom._lastUrgentFlushMs = 0; hostRoom._lastEdgePushMs = 0; hostMaintainFlashlights(); hostRoom.phase = 'prep'; hostRoom.timer = PREP_DURATION; hostRoom.finalMinuteAlerted = false;
-  hostBroadcast({ type: 'gameStarted', phase: 'prep', timer: PREP_DURATION, mapRows: encodeMapGrid(newMap) });
+  hostBroadcast({ type: 'gameStarted', phase: 'prep', timer: PREP_DURATION, mapRows: encodeMapGrid(newMap), bgmTrack: hostRoom.bgmTrack });
   hostBroadcast({
     type: 'toast',
     message: seekerCount > 1

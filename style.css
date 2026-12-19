@@ -85,7 +85,12 @@ html, body {
   letter-spacing: 2.2px;
   color: #f0da75;
   text-shadow: 0 0 12px rgba(240, 218, 117, 0.45);
-  padding: 0 86px;
+  padding: 0 122px;
+}
+
+@media (max-width: 480px) {
+  .title { padding: 0; font-size: 1.3rem; }
+  .top-corner-btns { position: static; margin-top: 6px; }
 }
 
 .subtitle {
@@ -601,7 +606,7 @@ input[type="range"] { width: 100%; accent-color: #e3c852; height: 24px; cursor: 
 
 @media (max-height: 520px) and (orientation: landscape) {
   .panel.menu-panel, .panel.lobby-panel { max-width: min(95vw, 790px); padding: 10px 14px; }
-  .title { font-size: 1.15rem; padding: 0 92px; }
+  .title { font-size: 1.15rem; padding: 0 126px; }
   .subtitle { font-size: 0.65rem; }
   .panel-top { margin-bottom: 6px; }
   .menu-body, .lobby-body { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 10px; align-items: start; }
