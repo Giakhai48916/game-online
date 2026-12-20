@@ -18,7 +18,7 @@
   const DEFAULT_CENTER_TILE = 17;
   const FLICKER_CHANNELS = 8;
 
-  const MAPS = ['level0', 'level36'];
+  const MAPS = ['level0', 'level36', 'level37'];
 
   const MAP_META = {
     level0: {
@@ -73,6 +73,32 @@
       minimapWallColor: '#4c6578',
       minimapFloorColor: '#141f28',
       minimapJailColor: '#38bdf8'
+    },
+    level37: {
+      id: 'level37',
+      name: 'Level 37: Hồ Bơi Vô Tận (Poolrooms)',
+      shortName: 'Level 37 · Hồ Bơi',
+      badgeText: '🏊 LEVEL 37 · Hồ Bơi',
+      toastTitle: '🏊 Bản đồ: LEVEL 37 — The Poolrooms (Hồ Bơi Thực Tế)',
+      floors: 1,
+      ceilingHeight: 4.2,
+      bgHex: 0x051113,
+      fogHex: 0x081a1c,
+      normalFogDensity: 0.022,
+      blackoutBgHex: 0x020708,
+      blackoutFogHex: 0x020708,
+      blackoutFogDensity: 0.150,
+      ambientColor: 0xdff5f0,
+      ambientIntensity: 0.32,
+      hemiSky: 0xfff8eb,
+      hemiGround: 0x0b3a38,
+      hemiIntensity: 0.26,
+      centerLightColor: 0x9ef0e6,
+      centerLightIntensity: 0.85,
+      centerLightY: 5.2,
+      minimapWallColor: '#7ea8ab',
+      minimapFloorColor: '#0e3638',
+      minimapJailColor: '#2dd4bf'
     }
   };
 
@@ -89,7 +115,9 @@
   }
 
   function normalizeMapId(mapId) {
-    return (mapId === 'level36') ? 'level36' : 'level0';
+    if (mapId === 'level36') return 'level36';
+    if (mapId === 'level37') return 'level37';
+    return 'level0';
   }
 
   function normalizeSeed(seed) {
@@ -132,7 +160,9 @@
 
   function pickRandomMapId(rngFn) {
     const r = (typeof rngFn === 'function') ? rngFn() : Math.random();
-    return r < 0.5 ? 'level0' : 'level36';
+    if (r < (1 / 3)) return 'level0';
+    if (r < (2 / 3)) return 'level36';
+    return 'level37';
   }
 
   // ==========================================================================
@@ -1161,6 +1191,9 @@
   function generateMapData(mapId, seed) {
     const id = normalizeMapId(mapId);
     const s = normalizeSeed(seed);
+    if (id === 'level37' && typeof global.BRPoolrooms !== 'undefined' && typeof global.BRPoolrooms.generateLevel37Data === 'function') {
+      return global.BRPoolrooms.generateLevel37Data(s);
+    }
     if (id === 'level36') {
       const layout = computeAirportLayout(s);
       return {
@@ -2588,6 +2621,11 @@
     const st = activeState;
     activeState = null;
 
+    if (st.poolrooms && typeof st.poolrooms.dispose === 'function') {
+      st.poolrooms.dispose(scene);
+      return;
+    }
+
     if (st.group) {
       if (scene && st.group.parent === scene) scene.remove(st.group);
       else if (st.group.parent) st.group.parent.remove(st.group);
@@ -3990,17 +4028,119 @@
     targetColor.copy(cA).lerp(cB, Math.max(0, Math.min(1, t)));
   }
 
-  function buildMap3D(scene, grid, mapId, seed) {
+  function buildMap3D(scene, grid, mapId, seed, opts) {
     disposeMap3D(scene);
     const id = normalizeMapId(mapId);
     const s = normalizeSeed(seed);
+    if (id === 'level37' && typeof global.BRPoolrooms !== 'undefined' && typeof global.BRPoolrooms.buildLevel373D === 'function') {
+      const pool = global.BRPoolrooms.buildLevel373D(scene, grid, s, opts);
+      activeMapData = {
+        mapId: 'level37',
+        seed: s,
+        grid,
+        gridUpper: null,
+        stairs: [],
+        rooms: pool.rooms || [],
+        propColliders: pool.propColliders || []
+      };
+      activeState = {
+        mapId: 'level37',
+        seed: s,
+        group: pool.group,
+        poolrooms: pool,
+        tracker: { geometries: new Set(), materials: new Set(), textures: new Set() },
+        cageBarsGroup: pool.cageBarsGroup,
+        cageBarMat: pool.cageBarMat,
+        jailRing: pool.jailRing,
+        workingMaterials: null,
+        flickerRenderChannels: [],
+        accentPulseMats: [],
+        stats: pool.stats
+      };
+      lastBuildStats = pool.stats;
+      return Object.assign({}, pool.stats, {
+        gridUpper: null,
+        stairs: [],
+        rooms: pool.rooms || [],
+        propColliders: pool.propColliders || [],
+        worldGroup: pool.group,
+        cageBarsGroup: pool.cageBarsGroup,
+        cageBarMat: pool.cageBarMat,
+        jailRing: pool.jailRing
+      });
+    }
     if (id === 'level36') {
       return buildLevel363D(scene, grid, s);
     }
     return buildLevel03D(scene, grid, s);
   }
 
-  function updateMapVisuals(dt, elapsedSec, isBlackoutForMe) {
+  function getSurfaceHeightAt(wx, wz, mapId) {
+    const id = mapId ? normalizeMapId(mapId) : (activeState ? activeState.mapId : 'level0');
+    if (id === 'level37' && activeState && activeState.poolrooms) {
+      return activeState.poolrooms.getSurfaceHeightAt(wx, wz);
+    }
+    return 0;
+  }
+
+  function getItemHeightAt(wx, wz, mapId) {
+    const id = mapId ? normalizeMapId(mapId) : (activeState ? activeState.mapId : 'level0');
+    if (id === 'level37' && activeState && activeState.poolrooms) {
+      return activeState.poolrooms.getItemHeightAt(wx, wz);
+    }
+    return 0;
+  }
+
+  function setGraphicsMode(isLowLatency) {
+    if (activeState && activeState.poolrooms && typeof activeState.poolrooms.setLowGraphics === 'function') {
+      activeState.poolrooms.setLowGraphics(!!isLowLatency);
+    }
+  }
+
+  function renderMapPrePass(renderer, scene, camera, fpFlashlight) {
+    if (activeState && activeState.poolrooms && typeof activeState.poolrooms.renderPrePass === 'function') {
+      activeState.poolrooms.renderPrePass(renderer, scene, camera, fpFlashlight);
+    }
+  }
+
+  function getWaterDebugInfo() {
+    if (activeState && activeState.poolrooms && typeof activeState.poolrooms.getDebugInfo === 'function') {
+      return activeState.poolrooms.getDebugInfo();
+    }
+    return null;
+  }
+
+  function injectWaterRipple(wx, wz, radius, strength) {
+    if (activeState && activeState.poolrooms && typeof activeState.poolrooms.injectRipple === 'function') {
+      activeState.poolrooms.injectRipple(wx, wz, radius, strength);
+      return true;
+    }
+    return false;
+  }
+
+  function sampleWaterHeightAt(wx, wz) {
+    if (activeState && activeState.poolrooms && typeof activeState.poolrooms.sampleWaveHeightAt === 'function') {
+      return activeState.poolrooms.sampleWaveHeightAt(wx, wz);
+    }
+    return 0;
+  }
+
+  function forceWaterWaveStep() {
+    if (activeState && activeState.poolrooms && typeof activeState.poolrooms.forceWaveStep === 'function') {
+      activeState.poolrooms.forceWaveStep();
+      return true;
+    }
+    return false;
+  }
+
+  function getLightInfoAt(wx, wz) {
+    if (activeState && activeState.poolrooms && typeof activeState.poolrooms.getLightInfoAt === 'function') {
+      return activeState.poolrooms.getLightInfoAt(wx, wz);
+    }
+    return null;
+  }
+
+  function updateMapVisuals(dt, elapsedSec, isBlackoutForMe, ctx) {
     if (!activeState) {
       return { mapId: null, isBlackout: !!isBlackoutForMe, activeFlickerCount: 0, avgFlickerIntensity: 0, flickerLevels: [] };
     }
@@ -4008,6 +4148,18 @@
     const st = activeState;
     const blackout = !!isBlackoutForMe;
     const t = (typeof elapsedSec === 'number' && Number.isFinite(elapsedSec)) ? elapsedSec : (performance.now() * 0.001);
+
+    if (st.poolrooms && typeof st.poolrooms.update === 'function') {
+      st.poolrooms.update(dt, t, blackout, ctx);
+      return {
+        mapId: 'level37',
+        isBlackout: blackout,
+        activeFlickerCount: 0,
+        avgFlickerIntensity: blackout ? 0.1 : 1.0,
+        flickerLevels: [],
+        water: st.poolrooms.getWaterDebugInfo ? st.poolrooms.getWaterDebugInfo() : null
+      };
+    }
 
     // 1. Working fixtures & light pools react cleanly to Blackout event (both floors!)
     const wm = st.workingMaterials;
@@ -4077,6 +4229,7 @@
     MAP_META,
     FLOOR2_HEIGHT_3D,
     TILE_SIZE: DEFAULT_TILE_SIZE,
+    normalizeMapId,
     pickRandomMapId,
     generateMapData,
     generateMapGrid,
@@ -4086,6 +4239,15 @@
     isOnStair,
     getStairElevation,
     getFloorHeight3D,
+    getSurfaceHeightAt,
+    getItemHeightAt,
+    setGraphicsMode,
+    renderMapPrePass,
+    getWaterDebugInfo,
+    injectWaterRipple,
+    sampleWaterHeightAt,
+    forceWaterWaveStep,
+    getLightInfoAt,
     getActiveMapData,
     buildMap3D,
     updateMapVisuals,

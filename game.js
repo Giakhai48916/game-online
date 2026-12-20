@@ -706,10 +706,64 @@ const valBgmVol = document.getElementById('val-bgm-vol');
 const chkInvertY = document.getElementById('chk-invert-y');
 const chkLowLatency = document.getElementById('chk-low-latency');
 
+let lastShadowEnabled = false;
+let lastToneMapPool = false;
+let smoothCamSurfaceY = 0;
+var sunLight = null;
+
 function applyGraphicsQuality() {
   if (typeof renderer === 'undefined' || !renderer) return;
-  const maxPr = userSettings.lowLatency ? 1.0 : 1.5;
+  const isLow = !!userSettings.lowLatency;
+  const isPool = (typeof currentMapId !== 'undefined' && currentMapId === 'level37');
+  const maxPr = isLow ? 1.0 : 1.5;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
+
+  const wantShadows = isPool && !isLow;
+  const shadowChanged = (renderer.shadowMap.enabled !== wantShadows) || (lastShadowEnabled !== wantShadows);
+  renderer.shadowMap.enabled = wantShadows;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  lastShadowEnabled = wantShadows;
+
+  if (sunLight) {
+    sunLight.castShadow = wantShadows;
+    let mood = 'normal';
+    try { if (typeof currentVisualMood !== 'undefined') mood = currentVisualMood; } catch (e) {}
+    if (mood === 'normal' && isPool) {
+      sunLight.intensity = isLow ? 1.15 : 2.50;
+    } else if (!isPool) {
+      sunLight.intensity = 0;
+    }
+  }
+
+  const toneChanged = (lastToneMapPool !== isPool);
+  lastToneMapPool = isPool;
+  renderer.toneMapping = isPool ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  renderer.toneMappingExposure = isPool ? 1.06 : 1.0;
+
+  if (typeof BRMaps !== 'undefined' && typeof BRMaps.setGraphicsMode === 'function') {
+    BRMaps.setGraphicsMode(isLow);
+  }
+
+  let wg = null;
+  try { if (typeof worldGroup !== 'undefined') wg = worldGroup; } catch (e) {}
+  if ((shadowChanged || toneChanged) && wg) {
+    const refreshMats = (root) => {
+      if (!root) return;
+      root.traverse(o => {
+        if (!o.material) return;
+        const ms = Array.isArray(o.material) ? o.material : [o.material];
+        for (let i = 0; i < ms.length; i++) {
+          if (ms[i]) ms[i].needsUpdate = true;
+        }
+      });
+    };
+    refreshMats(wg);
+    try {
+      if (typeof playerMeshes !== 'undefined' && playerMeshes) {
+        for (const id in playerMeshes) refreshMats(playerMeshes[id].mesh);
+      }
+    } catch (e) {}
+  }
 }
 
 function syncSettingsUI() {
@@ -935,8 +989,17 @@ function updatePlayerElevation(player) {
   player.z = (Number(player.z) || 0) >= 0.5 ? 1 : 0;
 }
 
+function resolveMapId(mapId) {
+  if (typeof BRMaps !== 'undefined' && typeof BRMaps.normalizeMapId === 'function') {
+    return BRMaps.normalizeMapId(mapId);
+  }
+  if (mapId === 'level36') return 'level36';
+  if (mapId === 'level37') return 'level37';
+  return 'level0';
+}
+
 function getMapMeta(mapId) {
-  const id = (mapId === 'level36') ? 'level36' : 'level0';
+  const id = resolveMapId(mapId);
   if (typeof BRMaps !== 'undefined' && BRMaps.MAP_META && BRMaps.MAP_META[id]) {
     return BRMaps.MAP_META[id];
   }
@@ -1336,6 +1399,22 @@ scene.add(ambientLight);
 const hemiLight = new THREE.HemisphereLight(0xfff6d1, 0x4d431b, 0.45);
 scene.add(hemiLight);
 
+// Đèn mặt trời DirectionalLight cố định dành cho Level 37 Poolrooms (KHÔNG phải PointLight -> giữ nguyên đúng 10 PointLights!)
+sunLight = new THREE.DirectionalLight(0xfff2d2, 0);
+sunLight.position.set(84, 32, 80);
+sunLight.castShadow = false;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.left = -24;
+sunLight.shadow.camera.right = 24;
+sunLight.shadow.camera.top = 24;
+sunLight.shadow.camera.bottom = -24;
+sunLight.shadow.camera.near = 1;
+sunLight.shadow.camera.far = 65;
+sunLight.shadow.bias = -0.0003;
+sunLight.shadow.normalBias = 0.022;
+scene.add(sunLight);
+scene.add(sunLight.target);
+
 const playerFlashLight = new THREE.PointLight(0xfff2c6, 0, 18);
 scene.add(playerFlashLight);
 
@@ -1509,25 +1588,32 @@ function disposeCurrentMapWorld() {
 function updateHudMapBadge(mapId) {
   const meta = getMapMeta(mapId || currentMapId);
   const isAirport = (meta.id === 'level36');
+  const isPool = (meta.id === 'level37');
   if (typeof hudMapBadge !== 'undefined' && hudMapBadge) {
-    setElText(hudMapBadge, meta.badgeText || (isAirport ? '✈️ Level 36: Sân Bay' : '🗺️ Level 0'));
+    setElText(hudMapBadge, meta.badgeText || (isPool ? '🏊 LEVEL 37 · Hồ Bơi' : (isAirport ? '✈️ Level 36: Sân Bay' : '🗺️ Level 0')));
     setElClass(hudMapBadge, 'map-level36', isAirport);
+    setElClass(hudMapBadge, 'map-level37', isPool);
     setElClass(hudMapBadge, 'hidden', false);
   }
   const mmWrap = document.getElementById('minimap-wrap');
-  if (mmWrap) setElClass(mmWrap, 'map-level36', isAirport);
+  if (mmWrap) {
+    setElClass(mmWrap, 'map-level36', isAirport);
+    setElClass(mmWrap, 'map-level37', isPool);
+  }
 }
 
 function rebuildBackroomsWorld3D(grid, mapId, mapSeed) {
-  const safeId = (mapId === 'level36') ? 'level36' : 'level0';
+  const safeId = resolveMapId(mapId);
   const safeSeed = (typeof mapSeed === 'number' && isFinite(mapSeed) && mapSeed > 0) ? (mapSeed >>> 0) : 1;
   currentMapId = safeId;
   currentMapSeed = safeSeed;
+  smoothCamSurfaceY = 0;
 
   disposeCurrentMapWorld();
+  applyGraphicsQuality();
 
   if (typeof BRMaps !== 'undefined' && typeof BRMaps.buildMap3D === 'function') {
-    const built = BRMaps.buildMap3D(scene, grid, safeId, safeSeed) || {};
+    const built = BRMaps.buildMap3D(scene, grid, safeId, safeSeed, { lowGraphics: !!userSettings.lowLatency }) || {};
     worldGroup = built.worldGroup || null;
     cageBarsGroup = built.cageBarsGroup || null;
     cageBarMat = built.cageBarMat || null;
@@ -1776,6 +1862,7 @@ function syncPlayerMesh3D(p) {
       scene.remove(existing.mesh);
     }
     const charMesh = buildCharacterMesh(getSkinInfo(p.skin).hex, p.hat, p.role === 'seeker', true, secChar);
+    charMesh.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(charMesh);
     playerMeshes[p.id] = { mesh: charMesh, skin: p.skin, hat: p.hat, role: p.role, secretChar: secChar, tagKey: '', nameTag: null };
   }
@@ -3766,7 +3853,7 @@ function handleClientPacket(data) {
       desyncSinceMs: 0, lastPickupCheckMs: 0, localFlashPendingUntilMs: 0
     };
     resetInterpClock();
-    const resolvedMapId = (data.mapId === 'level36') ? 'level36' : 'level0';
+    const resolvedMapId = resolveMapId(data.mapId);
     const resolvedMapSeed = (typeof data.mapSeed === 'number' && isFinite(data.mapSeed) && data.mapSeed > 0) ? (data.mapSeed >>> 0) : 1;
     currentMapId = resolvedMapId;
     currentMapSeed = resolvedMapSeed;
@@ -4216,7 +4303,7 @@ btnJoin.addEventListener('click', () => {
     name,
     skin: myCosmetics.skin,
     hat: myCosmetics.hat,
-    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 29
+    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 31
   }, {
     onProgress: (text) => {
       setMenuLoading(true, text);
@@ -4292,13 +4379,13 @@ btnStartGame.addEventListener('click', () => {
 
   assignUniqueSecretsInRoom(true);
   let chosenMapId;
-  if (hostRoom._forceMapId === 'level0' || hostRoom._forceMapId === 'level36') {
+  if (hostRoom._forceMapId === 'level0' || hostRoom._forceMapId === 'level36' || hostRoom._forceMapId === 'level37') {
     chosenMapId = hostRoom._forceMapId;
     delete hostRoom._forceMapId;
   } else {
     chosenMapId = (typeof BRMaps !== 'undefined' && typeof BRMaps.pickRandomMapId === 'function')
       ? BRMaps.pickRandomMapId()
-      : (Math.random() < 0.5 ? 'level0' : 'level36');
+      : (Math.random() < (1 / 3) ? 'level0' : (Math.random() < 0.5 ? 'level36' : 'level37'));
   }
   let chosenMapSeed;
   if (typeof hostRoom._forceMapSeed === 'number' && isFinite(hostRoom._forceMapSeed) && hostRoom._forceMapSeed > 0) {
@@ -5050,7 +5137,7 @@ function drawMinimap(mePos, meObj) {
   mctx.arc(cx, cy, cx - 1, 0, Math.PI * 2);
   mctx.clip();
 
-  const mmBg = (currentMapId === 'level36') ? (myFloor === 1 ? '#0e1a28' : '#0d1520') : '#121007';
+  const mmBg = (currentMapId === 'level37') ? '#091c1e' : ((currentMapId === 'level36') ? (myFloor === 1 ? '#0e1a28' : '#0d1520') : '#121007');
   mctx.fillStyle = mmBg;
   mctx.fillRect(0, 0, w, h);
 
@@ -5404,23 +5491,27 @@ function applyVisualMood(targetMood, mapId) {
     playerFlashLight.color.setHex(0xffdf8e);
     playerFlashLight.intensity = 0;
     playerFlashLight.distance = 22;
+    if (typeof sunLight !== 'undefined' && sunLight) sunLight.intensity = 0;
   } else if (targetMood === 'blackout') {
     const isAirport = (meta.id === 'level36');
+    const isPool = (meta.id === 'level37');
     scene.background.setHex(meta.blackoutBgHex != null ? meta.blackoutBgHex : 0x070603);
     scene.fog.color.setHex(meta.blackoutFogHex != null ? meta.blackoutFogHex : 0x070603);
     scene.fog.density = meta.blackoutFogDensity != null ? meta.blackoutFogDensity : 0.155;
-    ambientLight.color.setHex(isAirport ? 0x1c2636 : 0x322b1a);
-    ambientLight.intensity = 0.24;
-    hemiLight.color.setHex(isAirport ? 0x223044 : 0x3a321e);
-    hemiLight.groundColor.setHex(isAirport ? 0x080c12 : 0x0e0c06);
-    hemiLight.intensity = 0.17;
-    playerFlashLight.color.setHex(isAirport ? 0xcfdff5 : 0xf5df9c);
+    ambientLight.color.setHex(isPool ? 0x0c2428 : (isAirport ? 0x1c2636 : 0x322b1a));
+    ambientLight.intensity = isPool ? 0.20 : 0.24;
+    hemiLight.color.setHex(isPool ? 0x103338 : (isAirport ? 0x223044 : 0x3a321e));
+    hemiLight.groundColor.setHex(isPool ? 0x030c0e : (isAirport ? 0x080c12 : 0x0e0c06));
+    hemiLight.intensity = isPool ? 0.14 : 0.17;
+    playerFlashLight.color.setHex(isPool ? 0xbef8f0 : (isAirport ? 0xcfdff5 : 0xf5df9c));
     playerFlashLight.intensity = 0.32;
     playerFlashLight.distance = 7.5;
     centerLight.distance = isAirport ? 18 : 24;
     centerLight.intensity = 0.22;
+    if (typeof sunLight !== 'undefined' && sunLight) sunLight.intensity = 0;
   } else {
     const isAirport = (meta.id === 'level36');
+    const isPool = (meta.id === 'level37');
     scene.background.setHex(meta.bgHex != null ? meta.bgHex : 0x1b1809);
     scene.fog.color.setHex(meta.fogHex != null ? meta.fogHex : 0x1b1809);
     scene.fog.density = meta.normalFogDensity != null ? meta.normalFogDensity : 0.038;
@@ -5429,12 +5520,15 @@ function applyVisualMood(targetMood, mapId) {
     hemiLight.color.setHex(meta.hemiSky != null ? meta.hemiSky : 0xfff6d1);
     hemiLight.groundColor.setHex(meta.hemiGround != null ? meta.hemiGround : 0x4d431b);
     hemiLight.intensity = meta.hemiIntensity != null ? meta.hemiIntensity : 0.45;
-    playerFlashLight.color.setHex(isAirport ? 0xe0f2fe : 0xfff2c6);
+    playerFlashLight.color.setHex(isPool ? 0xd9fbf5 : (isAirport ? 0xe0f2fe : 0xfff2c6));
     playerFlashLight.intensity = 0;
     playerFlashLight.distance = 18;
     centerLight.color.setHex(meta.centerLightColor != null ? meta.centerLightColor : 0xffdf6b);
     centerLight.distance = isAirport ? 18 : 24;
     centerLight.intensity = meta.centerLightIntensity != null ? meta.centerLightIntensity : 1.4;
+    if (typeof sunLight !== 'undefined' && sunLight) {
+      sunLight.intensity = isPool ? (userSettings.lowLatency ? 1.15 : 2.50) : 0;
+    }
   }
 }
 
@@ -5485,8 +5579,13 @@ function animate(now) {
   }
   if (targetMood === 'normal') {
     const baseAmb = getMapMeta(currentMapId).ambientIntensity || 0.72;
-    if (Math.random() < 0.025) ambientLight.intensity = baseAmb * (0.76 + Math.random() * 0.18);
-    else ambientLight.intensity += (baseAmb - ambientLight.intensity) * 0.18;
+    if (currentMapId === 'level37') {
+      ambientLight.intensity = baseAmb;
+    } else if (Math.random() < 0.025) {
+      ambientLight.intensity = baseAmb * (0.76 + Math.random() * 0.18);
+    } else {
+      ambientLight.intensity += (baseAmb - ambientLight.intensity) * 0.18;
+    }
   } else if (targetMood === 'mystery' && judgementHallGroup) {
     // Hoạt ảnh bụi vàng lững lờ, tia nắng thở nhẹ & cửa Phán Xét rực sáng trong Hành Lang Undertale
     const jud = judgementHallGroup.userData;
@@ -5513,7 +5612,17 @@ function animate(now) {
   }
 
   if (!meInMystery && worldGroup && typeof BRMaps !== 'undefined' && typeof BRMaps.updateMapVisuals === 'function') {
-    lastMapVisualDebug = BRMaps.updateMapVisuals(dt, t, meBlackout);
+    lastMapVisualDebug = BRMaps.updateMapVisuals(dt, t, meBlackout, {
+      camera,
+      players: renderPlayers,
+      localPlayer,
+      myId,
+      seekerLights: seekerRedLights,
+      sunLight,
+      fogColor: scene.fog.color,
+      fogDensity: scene.fog.density,
+      inMystery: meInMystery
+    });
   }
 
   // Hiển thị & hoạt ảnh vật thể 3D của Sự Kiện Ngẫu Nhiên trong mê cung Backrooms
@@ -5521,7 +5630,10 @@ function animate(now) {
   const showSig = !!(renderActiveEvent && renderActiveEvent.t === 'signalLoss' && gamePhase === 'playing');
   const showDoor = !!(renderActiveEvent && renderActiveEvent.t === 'mysteryDoor' && renderActiveEvent.open && gamePhase === 'playing');
 
-  const evFloorY = renderActiveEvent ? getFloorHeight3D(renderActiveEvent.z || 0, currentMapId) : 0;
+  const isPool37 = (currentMapId === 'level37' && typeof BRMaps !== 'undefined' && typeof BRMaps.getItemHeightAt === 'function');
+  const evFloorY = renderActiveEvent
+    ? (isPool37 ? BRMaps.getItemHeightAt(renderActiveEvent.x * WORLD_SCALE, renderActiveEvent.y * WORLD_SCALE, 'level37') : getFloorHeight3D(renderActiveEvent.z || 0, currentMapId))
+    : 0;
   const evFloorScale = renderActiveEvent ? getSameFloorLightScale(renderActiveEvent.z || 0, curViewerZ) : 0;
   let eventLightActive = meInMystery;
   if (showGen) {
@@ -5598,7 +5710,8 @@ function animate(now) {
     activeItemIds.add(it.id);
     let mesh = groundItemMeshes[it.id];
     if (!mesh) { mesh = createGroundItemMesh(); scene.add(mesh); groundItemMeshes[it.id] = mesh; }
-    mesh.position.set(it.x * WORLD_SCALE, getFloorHeight3D(it.z || 0, currentMapId), it.y * WORLD_SCALE);
+    const itemFloorY = isPool37 ? BRMaps.getItemHeightAt(it.x * WORLD_SCALE, it.y * WORLD_SCALE, 'level37') : getFloorHeight3D(it.z || 0, currentMapId);
+    mesh.position.set(it.x * WORLD_SCALE, itemFloorY, it.y * WORLD_SCALE);
     mesh.userData.fl.rotation.y = t * 2.2; mesh.userData.fl.position.y = 0.65 + Math.sin(t * 3.5) * 0.12;
   });
   for (const id in groundItemMeshes) if (!activeItemIds.has(id)) { scene.remove(groundItemMeshes[id]); delete groundItemMeshes[id]; }
@@ -5612,7 +5725,8 @@ function animate(now) {
       let mesh = trapMeshes[tr.id];
       if (!mesh) { mesh = createSeekerTrapMesh(); scene.add(mesh); trapMeshes[tr.id] = mesh; }
       mesh.visible = true;
-      mesh.position.set(tr.x * WORLD_SCALE, getFloorHeight3D(tr.z || 0, currentMapId), tr.y * WORLD_SCALE);
+      const trapFloorY = isPool37 ? BRMaps.getItemHeightAt(tr.x * WORLD_SCALE, tr.y * WORLD_SCALE, 'level37') : getFloorHeight3D(tr.z || 0, currentMapId);
+      mesh.position.set(tr.x * WORLD_SCALE, trapFloorY, tr.y * WORLD_SCALE);
       const ud = mesh.userData;
       const pulse = 1 + Math.sin(t * 5.2) * 0.12;
       ud.floorRing.scale.set(pulse, pulse, 1);
@@ -5636,7 +5750,7 @@ function animate(now) {
     }
     luckyBlockMesh.visible = true;
     const lwx = renderLuckyBlock.x * WORLD_SCALE, lwz = renderLuckyBlock.y * WORLD_SCALE;
-    const lbFloorY = getFloorHeight3D(renderLuckyBlock.z || 0, currentMapId);
+    const lbFloorY = isPool37 ? BRMaps.getItemHeightAt(lwx, lwz, 'level37') : getFloorHeight3D(renderLuckyBlock.z || 0, currentMapId);
     luckyBlockMesh.position.set(lwx, lbFloorY, lwz);
     luckyBlockMesh.userData.cube.rotation.y = t * 1.45;
     luckyBlockMesh.userData.cube.rotation.x = Math.sin(t * 1.8) * 0.14;
@@ -6054,7 +6168,7 @@ function animate(now) {
     const visibleInWorld = (p.status !== 'eliminated' && !pInvisToMe);
     entry.mesh.visible = visibleInWorld;
     if (visibleInWorld) {
-      const pFloorY = p.inMysteryRoom ? 0 : getFloorHeight3D(spZ, currentMapId);
+      const pFloorY = p.inMysteryRoom ? 0 : (isPool37 ? BRMaps.getSurfaceHeightAt(sp.x * WORLD_SCALE, sp.y * WORLD_SCALE, 'level37') : getFloorHeight3D(spZ, currentMapId));
       entry.mesh.position.set(sp.x * WORLD_SCALE, pFloorY, sp.y * WORLD_SCALE); entry.mesh.rotation.y = sp.yaw;
       const ud = entry.mesh.userData;
       if (ud.spinWheel) ud.spinWheel.rotation.z += dt * 1.1;
@@ -6173,7 +6287,13 @@ function animate(now) {
   if (localPlayer.initialized && meObj) {
     const isSpec = (meObj.status === 'eliminated');
     const bob = (localPlayer.moving && !isSpec) ? Math.sin(t * 12) * 0.075 : 0;
-    const camFloorY = meObj.inMysteryRoom ? 0 : getFloorHeight3D(localPlayer.z || 0, currentMapId);
+    const rawFloorY = meObj.inMysteryRoom ? 0 : (isPool37 ? BRMaps.getSurfaceHeightAt(localPlayer.x * WORLD_SCALE, localPlayer.y * WORLD_SCALE, 'level37') : getFloorHeight3D(localPlayer.z || 0, currentMapId));
+    if (isPool37 && !meObj.inMysteryRoom) {
+      smoothCamSurfaceY += (rawFloorY - smoothCamSurfaceY) * Math.min(1, dt * 12);
+    } else {
+      smoothCamSurfaceY = rawFloorY;
+    }
+    const camFloorY = smoothCamSurfaceY;
     camera.position.set(localPlayer.x * WORLD_SCALE, (isSpec ? 2.55 : (1.62 + bob)) + camFloorY, localPlayer.y * WORLD_SCALE);
     camera.rotation.y = camYaw; camera.rotation.x = camPitch; playerFlashLight.position.copy(camera.position);
 
@@ -6193,6 +6313,9 @@ function animate(now) {
     }
   }
 
+  if (!meInMystery && typeof BRMaps !== 'undefined' && typeof BRMaps.renderMapPrePass === 'function') {
+    BRMaps.renderMapPrePass(renderer, scene, camera, fpFlashlight);
+  }
   renderer.render(scene, camera);
   if (now - lastMinimapDrawMs >= 50) {
     lastMinimapDrawMs = now;
