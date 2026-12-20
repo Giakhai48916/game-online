@@ -25,6 +25,25 @@
   // --------------------------------------------------------------------------
   // Compact wire codec for high-frequency gameState & pos packets (~40-65% smaller)
   // --------------------------------------------------------------------------
+  function packObjZ(obj) {
+    if (!obj) return obj;
+    const z = (typeof obj.z === 'number' && isFinite(obj.z)) ? Math.round(obj.z * 100) / 100 : 0;
+    if (!z) {
+      if ('z' in obj) {
+        const copy = Object.assign({}, obj);
+        delete copy.z;
+        return copy;
+      }
+      return obj;
+    }
+    return Object.assign({}, obj, { z });
+  }
+
+  function unpackObjZ(obj) {
+    if (!obj) return obj;
+    return Object.assign({}, obj, { z: typeof obj.z === 'number' ? obj.z : 0 });
+  }
+
   function packPacket(pkt) {
     if (!pkt) return pkt;
     if (pkt.type === 'pos') {
@@ -34,6 +53,8 @@
         y: Math.round(pkt.y * 10) / 10,
         yw: typeof pkt.yaw === 'number' ? Math.round(pkt.yaw * 100) / 100 : 0
       };
+      const pz = (typeof pkt.z === 'number' && isFinite(pkt.z)) ? Math.round(pkt.z * 100) / 100 : 0;
+      if (pz) c.z = pz;
       const vx = pkt.vx ? Math.round(pkt.vx) : 0;
       const vy = pkt.vy ? Math.round(pkt.vy) : 0;
       if (vx) c.vx = vx;
@@ -58,6 +79,8 @@
           st: p.status === 'alive' ? 0 : (p.status === 'jailed' ? 1 : (p.status === 'seeking' ? 2 : 3)),
           hr: p.hearts
         };
+        const pz = (typeof p.z === 'number' && isFinite(p.z)) ? Math.round(p.z * 100) / 100 : 0;
+        if (pz) c.z = pz;
         const vx = p.vx ? Math.round(p.vx) : 0;
         const vy = p.vy ? Math.round(p.vy) : 0;
         if (vx) c.vx = vx;
@@ -101,10 +124,10 @@
     if (pkt.isFinalMinute) out.fm = 1;
     if (pkt.xrayActive) out.xa = 1;
     if (pkt.xrayCountdown) out.xc = pkt.xrayCountdown;
-    if (pkt.items && pkt.items.length) out.it = pkt.items;
-    if (pkt.luckyBlock) out.lb = pkt.luckyBlock;
-    if (pkt.activeEvent) out.ev = pkt.activeEvent;
-    if (pkt.traps && pkt.traps.length) out.tr = pkt.traps;
+    if (pkt.items && pkt.items.length) out.it = pkt.items.map(packObjZ);
+    if (pkt.luckyBlock) out.lb = packObjZ(pkt.luckyBlock);
+    if (pkt.activeEvent) out.ev = packObjZ(pkt.activeEvent);
+    if (pkt.traps && pkt.traps.length) out.tr = pkt.traps.map(packObjZ);
     if (typeof pkt._s === 'number') out._s = pkt._s;
     return out;
   }
@@ -116,6 +139,7 @@
         type: 'pos',
         x: raw.x,
         y: raw.y,
+        z: typeof raw.z === 'number' ? raw.z : 0,
         vx: typeof raw.vx === 'number' ? raw.vx : 0,
         vy: typeof raw.vy === 'number' ? raw.vy : 0,
         yaw: typeof raw.yw === 'number' ? raw.yw : 0,
@@ -138,10 +162,10 @@
       isFinalMinute: !!raw.fm,
       xrayActive: !!raw.xa,
       xrayCountdown: raw.xc || 0,
-      items: raw.it || [],
-      luckyBlock: raw.lb || null,
-      activeEvent: raw.ev || null,
-      traps: raw.tr || [],
+      items: (raw.it || []).map(unpackObjZ),
+      luckyBlock: raw.lb ? unpackObjZ(raw.lb) : null,
+      activeEvent: raw.ev ? unpackObjZ(raw.ev) : null,
+      traps: (raw.tr || []).map(unpackObjZ),
       players: (raw.pl || []).map(c => ({
         id: c.i,
         name: c.n,
@@ -152,6 +176,7 @@
         secretChar: c.sc || null,
         x: c.x,
         y: c.y,
+        z: typeof c.z === 'number' ? c.z : 0,
         vx: typeof c.vx === 'number' ? c.vx : 0,
         vy: typeof c.vy === 'number' ? c.vy : 0,
         yaw: c.yw,
@@ -1075,7 +1100,7 @@
           // NEVER overwrite guests[gid].brokerIdx with a discarded broker!
           if (guests[gid].brokerIdx === brokerIdx) {
             guests[gid].lastSeenMs = Date.now();
-            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 24, st: monoNow() } });
+            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 29, st: monoNow() } });
             if (cb.onGuestResync) cb.onGuestResync(gid);
           }
           return;
@@ -1113,7 +1138,7 @@
         publishToGuestBroker(g, {
           hs: hostSessionId,
           k: 'welcome',
-          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 24, st: monoNow() }
+          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 29, st: monoNow() }
         });
         updateHostBadge();
         cb.onGuestJoined && cb.onGuestJoined(gid, joinInfo);

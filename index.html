@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#121007" />
   <title>THE BACKROOMS 3D: Sinh Tồn 20 Người & Tủ Trang Phục</title>
-  <link rel="stylesheet" href="style.css?v=24" />
+  <link rel="stylesheet" href="style.css?v=29" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
 </head>
@@ -19,7 +19,7 @@
     <div class="panel menu-panel">
       <div class="panel-top">
         <h1 class="title">THE BACKROOMS 3D</h1>
-        <p class="subtitle">MÊ CUNG NGẪU NHIÊN 35&times;35 &bull; 20 NGƯỜI &bull; 24 MÀU SKIN</p>
+        <p class="subtitle">2 BẢN ĐỒ NGẪU NHIÊN (LEVEL 0 &amp; LEVEL 36 SÂN BAY) &bull; 20 NGƯỜI &bull; 24 MÀU SKIN</p>
         <div class="top-corner-btns">
           <button id="btn-menu-bgm" type="button" class="btn-corner" title="Bật / Tắt nhạc nền">🎵</button>
           <button id="btn-menu-settings" type="button" class="btn-corner">⚙️</button>
@@ -248,6 +248,7 @@
       </div>
       <div class="hud-row">
         <div class="hud-box" id="hud-stats">Sống: 0 | Giam: 0 | Loại: 0</div>
+        <div class="hud-box hidden" id="hud-map-badge" title="Bản đồ hiện tại">🗺️ Level 0</div>
         <div class="hud-box hidden" id="hud-net-ping" title="Chế độ mạng & độ trễ thực tế">P2P</div>
         <div class="hud-box hidden" id="hud-item-badge">🔦 Trống</div>
         <div class="hud-box hidden" id="hud-xray-badge">👁️ Thấu Thị</div>
@@ -318,6 +319,7 @@
 
     <div id="minimap-wrap" title="Minimap xoay theo hướng nhìn">
       <canvas id="minimap-canvas" width="140" height="140"></canvas>
+      <div id="minimap-floor-pill" class="hidden">TẦNG 1</div>
       <div id="minimap-offline" class="hidden">
         <span class="mm-off-icon">📡</span>
         <span class="mm-off-txt">MẤT TÍN HIỆU</span>
@@ -452,9 +454,10 @@
     </div>
   </div>
 
-  <script src="config.js?v=24"></script>
-  <script src="net.js?v=24"></script>
-  <script src="model.js?v=24"></script>
-  <script src="game.js?v=24"></script>
+  <script src="config.js?v=29"></script>
+  <script src="net.js?v=29"></script>
+  <script src="model.js?v=29"></script>
+  <script src="maps.js?v=29"></script>
+  <script src="game.js?v=29"></script>
 </body>
 </html>

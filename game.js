@@ -1,5 +1,5 @@
 document.getElementById('lobby-rules-text').innerHTML =
-  `<b>Luật chơi:</b> Map 35&times;35 ngẫu nhiên. <b>&le;10 người</b> chọn <b>1 Người Bắt</b>, <b>&gt;10 người</b> chọn <b>2 Người Bắt</b>; trong lúc bị nhốt đầu trận, Người Bắt chọn 1 trong <b>4 Kỹ Năng</b> (⚡ Chạy Nhanh · 👻 Tàng Hình · 🪤 Đặt Bẫy &times;5 · 👁️ Xuyên Thấu). Người Chạy có <b>${HIDER_MAX_HEARTS} ❤️ Trái Tim</b>: bị bắt mất <b>1 ❤️</b> &amp; vào <b>Lồng Giam</b> khóa cứu <b>${JAIL_LOCK_SECONDS}s</b>. Mỗi <b>${EVENT_INTERVAL_SEC}s</b> nổ ra 1 <b>Sự Kiện Ngẫu Nhiên</b> (Người Bắt miễn nhiễm): <b>🌑 Cúp Điện (40%)</b>, <b>📡 Mất Tín Hiệu (40%)</b>, <b>🚪 Cánh Cửa Bí Ẩn (20%)</b>. Còn <b>1 phút cuối</b>: Người Bắt tăng tốc cố định &amp; Thấu Thị nháy <b>${XRAY_ON_SEC}s/${XRAY_OFF_SEC}s</b>!`;
+  `<b>Luật chơi:</b> 2 bản đồ ngẫu nhiên 35&times;35 (<b>Level 0: Đèn Vàng</b> &amp; <b>Level 36: Sân Bay</b>). <b>&le;10 người</b> chọn <b>1 Người Bắt</b>, <b>&gt;10 người</b> chọn <b>2 Người Bắt</b>; trong lúc bị nhốt đầu trận, Người Bắt chọn 1 trong <b>4 Kỹ Năng</b> (⚡ Chạy Nhanh · 👻 Tàng Hình · 🪤 Đặt Bẫy &times;5 · 👁️ Xuyên Thấu). Người Chạy có <b>${HIDER_MAX_HEARTS} ❤️ Trái Tim</b>: bị bắt mất <b>1 ❤️</b> &amp; vào <b>Lồng Giam</b> khóa cứu <b>${JAIL_LOCK_SECONDS}s</b>. Mỗi <b>${EVENT_INTERVAL_SEC}s</b> nổ ra 1 <b>Sự Kiện Ngẫu Nhiên</b> (Người Bắt miễn nhiễm): <b>🌑 Cúp Điện (${Math.round(EVENT_PROB_BLACKOUT * 100)}%)</b>, <b>📡 Mất Tín Hiệu (${Math.round(EVENT_PROB_SIGNAL_LOSS * 100)}%)</b>, <b>🚪 Cánh Cửa Bí Ẩn (${Math.round(EVENT_PROB_MYSTERY_DOOR * 100)}%)</b>. Còn <b>1 phút cuối</b>: Người Bắt tăng tốc cố định &amp; Thấu Thị nháy <b>${XRAY_ON_SEC}s/${XRAY_OFF_SEC}s</b>!`;
 
 let userSettings = { touchSens: 1.0, mouseSens: 1.0, invertY: false, lowLatency: false, bgmVol: 0.40, bgmMuted: false };
 let myCosmetics = { skin: 'white', hat: 'hutao' };
@@ -875,8 +875,102 @@ function createBackgroundSafeLoop(callback, intervalMs) {
 }
 
 let activeMapGrid = [], flowToCenter = [], validFloorTiles = [], validHiderSpawns = [];
+var activeMapGridUpper = null;
+var activeMapStairs = [];
+var activeMapRooms = [];
+var activeMapPropColliders = [];
+var flowToStairUpper = [];
+var flowToStairLower = [];
+var currentMapId = 'level0';
+var currentMapSeed = 1;
+var lastMapBuildStats = null;
+var lastMapVisualDebug = null;
 
-function generateRandomBackroomsMap() {
+function getSameFloorLightScale(objZ, viewerZ) {
+  if (currentMapId !== 'level36') return 1;
+  const dz = Math.abs((Number(objZ) || 0) - (Number(viewerZ) || 0));
+  if (dz <= 0.25) return 1;
+  if (dz >= 0.48) return 0;
+  return 1 - (dz - 0.25) / 0.23;
+}
+
+function isSpawnPosClearOfProps(x, y, z = 0, pad = 4, propColliders = activeMapPropColliders) {
+  if (!propColliders || propColliders.length === 0 || typeof BRMaps === 'undefined' || typeof BRMaps.collidesWithProps !== 'function') return true;
+  const fIdx = getFloorIndexFromZ(z);
+  return !BRMaps.collidesWithProps(x, y, PLAYER_RADIUS + pad, fIdx, propColliders, { forSpawn: true });
+}
+
+function getFloorHeight3D(z, mapId = currentMapId) {
+  if (typeof BRMaps !== 'undefined' && typeof BRMaps.getFloorHeight3D === 'function') {
+    return BRMaps.getFloorHeight3D(z, mapId);
+  }
+  return (mapId === 'level36') ? ((Number(z) || 0) * 4.4) : 0;
+}
+
+function getFloorIndexFromZ(z) {
+  return (activeMapGridUpper && activeMapGridUpper.length > 0 && (Number(z) || 0) >= 0.5) ? 1 : 0;
+}
+
+function getGridForFloor(floorIdx) {
+  return (floorIdx >= 1 && activeMapGridUpper && activeMapGridUpper.length > 0) ? activeMapGridUpper : activeMapGrid;
+}
+
+function isOnSameFloorBand(z1, z2) {
+  return Math.abs((Number(z1) || 0) - (Number(z2) || 0)) < 0.45;
+}
+
+function updatePlayerElevation(player) {
+  if (!player) return;
+  if (player.inMysteryRoom || !activeMapGridUpper || !activeMapStairs || activeMapStairs.length === 0) {
+    player.z = 0;
+    return;
+  }
+  if (typeof BRMaps !== 'undefined' && typeof BRMaps.getStairElevation === 'function') {
+    const sz = BRMaps.getStairElevation(player.x, player.y, activeMapStairs);
+    if (sz !== null && typeof sz === 'number' && isFinite(sz)) {
+      player.z = Math.max(0, Math.min(1, sz));
+      return;
+    }
+  }
+  player.z = (Number(player.z) || 0) >= 0.5 ? 1 : 0;
+}
+
+function getMapMeta(mapId) {
+  const id = (mapId === 'level36') ? 'level36' : 'level0';
+  if (typeof BRMaps !== 'undefined' && BRMaps.MAP_META && BRMaps.MAP_META[id]) {
+    return BRMaps.MAP_META[id];
+  }
+  return {
+    id: 'level0',
+    name: 'Level 0: Mê Cung Đèn Vàng',
+    shortName: 'Level 0',
+    badgeText: '🗺️ Level 0',
+    toastTitle: '🗺️ Bản đồ: LEVEL 0 — Mê Cung Đèn Vàng',
+    ceilingHeight: 3.6,
+    bgHex: 0x1b1809,
+    fogHex: 0x1b1809,
+    normalFogDensity: 0.038,
+    blackoutBgHex: 0x070603,
+    blackoutFogHex: 0x070603,
+    blackoutFogDensity: 0.155,
+    ambientColor: 0xfff1c2,
+    ambientIntensity: 0.72,
+    hemiSky: 0xfff6d1,
+    hemiGround: 0x4d431b,
+    hemiIntensity: 0.45,
+    centerLightColor: 0xffdf6b,
+    centerLightIntensity: 1.4,
+    centerLightY: 3.0,
+    minimapWallColor: '#5c5228',
+    minimapFloorColor: '#1f1c0e',
+    minimapJailColor: '#e3c852'
+  };
+}
+
+function generateRandomBackroomsMap(mapId = 'level0', seed = 1) {
+  if (typeof BRMaps !== 'undefined' && typeof BRMaps.generateMapGrid === 'function') {
+    return BRMaps.generateMapGrid(mapId, seed);
+  }
   const N = MAP_SIZE;
   const g = Array.from({ length: N }, () => Array(N).fill(1));
   const dirs = [[-2, 0], [2, 0], [0, -2], [0, 2]];
@@ -897,23 +991,6 @@ function generateRandomBackroomsMap() {
     if (!carved) stack.pop();
   }
 
-  for (let k = 0; k < 8; k++) {
-    const rr = 2 + Math.floor(Math.random() * (N - 6));
-    const cc = 2 + Math.floor(Math.random() * (N - 6));
-    if (Math.abs(rr - CENTER_TILE) < 6 && Math.abs(cc - CENTER_TILE) < 6) continue;
-    for (let r = rr; r < rr + 3; r++) for (let c = cc; c < cc + 3; c++) g[r][c] = 0;
-  }
-
-  for (let r = 2; r < N - 2; r++) {
-    for (let c = 2; c < N - 2; c++) {
-      if (g[r][c] === 1) {
-        const horiz = g[r][c - 1] === 0 && g[r][c + 1] === 0;
-        const vert = g[r - 1][c] === 0 && g[r + 1][c] === 0;
-        if ((horiz || vert) && Math.random() < 0.22) g[r][c] = 0;
-      }
-    }
-  }
-
   for (let r = CENTER_TILE - 3; r <= CENTER_TILE + 3; r++) {
     for (let c = CENTER_TILE - 3; c <= CENTER_TILE + 3; c++) g[r][c] = 0;
   }
@@ -926,38 +1003,35 @@ function generateRandomBackroomsMap() {
       else g[r][c] = 2;
     }
   }
-
   for (let i = 0; i < N; i++) { g[0][i] = 1; g[N - 1][i] = 1; g[i][0] = 1; g[i][N - 1] = 1; }
-
-  const visited = Array.from({ length: N }, () => Array(N).fill(false));
-  const q = [{ r: CENTER_TILE, c: CENTER_TILE }];
-  visited[CENTER_TILE][CENTER_TILE] = true;
-  const d4 = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-  while (q.length > 0) {
-    const cur = q.shift();
-    for (const [dr, dc] of d4) {
-      const nr = cur.r + dr, nc = cur.c + dc;
-      if (nr >= 0 && nr < N && nc >= 0 && nc < N && !visited[nr][nc] && g[nr][nc] !== 1) {
-        visited[nr][nc] = true; q.push({ r: nr, c: nc });
-      }
-    }
-  }
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (g[r][c] !== 1 && !visited[r][c]) g[r][c] = 1;
   return g;
 }
 
 function encodeMapGrid(grid) { return grid.map(row => row.join('')); }
 function decodeMapGrid(rows) { return rows.map(str => str.split('').map(Number)); }
 
-function computeMapNavigationData(grid) {
+function findClosestStairShaftTile(stair, targetR, targetC) {
+  let best = { r: stair.minR, c: stair.minC };
+  let bestD = Infinity;
+  for (let r = stair.minR; r <= stair.maxR; r++) {
+    for (let c = stair.minC; c <= stair.maxC; c++) {
+      const d = Math.abs(r - targetR) + Math.abs(c - targetC);
+      if (d < bestD) { bestD = d; best = { r, c }; }
+    }
+  }
+  return best;
+}
+
+function computeMapNavigationData(grid, gridUpper = activeMapGridUpper, stairs = activeMapStairs, propColliders = activeMapPropColliders) {
   const N = grid.length;
+  const d4 = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
   flowToCenter = Array.from({ length: N }, () => Array(N).fill(null));
   const visited = Array.from({ length: N }, () => Array(N).fill(false));
   const queue = [{ r: CENTER_TILE, c: CENTER_TILE }];
   visited[CENTER_TILE][CENTER_TILE] = true;
   flowToCenter[CENTER_TILE][CENTER_TILE] = { r: CENTER_TILE, c: CENTER_TILE };
 
-  const d4 = [[-1, 0], [1, 0], [0, -1], [0, 1]];
   while (queue.length > 0) {
     const cur = queue.shift();
     for (const [dr, dc] of d4) {
@@ -968,28 +1042,94 @@ function computeMapNavigationData(grid) {
     }
   }
 
+  flowToStairUpper = [];
+  flowToStairLower = [];
+  const hasUpper = !!(gridUpper && gridUpper.length === N && stairs && stairs.length > 0);
+  if (hasUpper) {
+    // BFS on Floor 1 (gridUpper) leading down through each staircase to Floor 0
+    flowToStairUpper = Array.from({ length: N }, () => Array(N).fill(null));
+    const visUp = Array.from({ length: N }, () => Array(N).fill(false));
+    const qUp = [];
+    for (let i = 0; i < stairs.length; i++) {
+      const st = stairs[i];
+      const bShaft = findClosestStairShaftTile(st, st.bottomR, st.bottomC);
+      if (bShaft.r >= 0 && bShaft.r < N && bShaft.c >= 0 && bShaft.c < N && !visUp[bShaft.r][bShaft.c]) {
+        visUp[bShaft.r][bShaft.c] = true;
+        flowToStairUpper[bShaft.r][bShaft.c] = { r: st.bottomR, c: st.bottomC };
+        qUp.push(bShaft);
+      }
+    }
+    while (qUp.length > 0) {
+      const cur = qUp.shift();
+      for (const [dr, dc] of d4) {
+        const nr = cur.r + dr, nc = cur.c + dc;
+        if (nr >= 0 && nr < N && nc >= 0 && nc < N && !visUp[nr][nc] && gridUpper[nr][nc] !== 1) {
+          visUp[nr][nc] = true;
+          flowToStairUpper[nr][nc] = { r: cur.r, c: cur.c };
+          qUp.push({ r: nr, c: nc });
+        }
+      }
+    }
+
+    // BFS on Floor 0 (grid) leading up through each staircase to Floor 1
+    flowToStairLower = Array.from({ length: N }, () => Array(N).fill(null));
+    const visLo = Array.from({ length: N }, () => Array(N).fill(false));
+    const qLo = [];
+    for (let i = 0; i < stairs.length; i++) {
+      const st = stairs[i];
+      const tShaft = findClosestStairShaftTile(st, st.topR, st.topC);
+      if (tShaft.r >= 0 && tShaft.r < N && tShaft.c >= 0 && tShaft.c < N && !visLo[tShaft.r][tShaft.c]) {
+        visLo[tShaft.r][tShaft.c] = true;
+        flowToStairLower[tShaft.r][tShaft.c] = { r: st.topR, c: st.topC };
+        qLo.push(tShaft);
+      }
+    }
+    while (qLo.length > 0) {
+      const cur = qLo.shift();
+      for (const [dr, dc] of d4) {
+        const nr = cur.r + dr, nc = cur.c + dc;
+        if (nr >= 0 && nr < N && nc >= 0 && nc < N && !visLo[nr][nc] && grid[nr][nc] !== 1) {
+          visLo[nr][nc] = true;
+          flowToStairLower[nr][nc] = { r: cur.r, c: cur.c };
+          qLo.push({ r: nr, c: nc });
+        }
+      }
+    }
+  }
+
   validFloorTiles = []; validHiderSpawns = [];
   for (let r = 1; r < N - 1; r++) {
     for (let c = 1; c < N - 1; c++) {
-      if (grid[r][c] === 0) {
+      const tileCx = (c + 0.5) * TILE_SIZE;
+      const tileCy = (r + 0.5) * TILE_SIZE;
+      if (grid[r][c] === 0 && visited[r][c] && isSpawnPosClearOfProps(tileCx, tileCy, 0, 4, propColliders)) {
         const distFromCenter = Math.hypot(r - CENTER_TILE, c - CENTER_TILE);
-        if (distFromCenter >= 5) validFloorTiles.push({ r, c });
-        if (distFromCenter >= 9) validHiderSpawns.push({ r, c });
+        if (distFromCenter >= 5) validFloorTiles.push({ r, c, z: 0 });
+        if (distFromCenter >= 9) validHiderSpawns.push({ r, c, z: 0 });
+      }
+      if (hasUpper && gridUpper[r][c] === 0 && flowToStairUpper[r]?.[c] && isSpawnPosClearOfProps(tileCx, tileCy, 1, 4, propColliders)) {
+        validFloorTiles.push({ r, c, z: 1 });
+        const distFromCenter = Math.hypot(r - CENTER_TILE, c - CENTER_TILE);
+        if (distFromCenter >= 5) validHiderSpawns.push({ r, c, z: 1 });
       }
     }
   }
 }
 
-function isSolidTileForPlayer(r, c, phase, player) {
-  const N = activeMapGrid.length;
+function isSolidTileForPlayer(r, c, phase, player, floorIdx) {
+  const fIdx = (typeof floorIdx === 'number')
+    ? floorIdx
+    : getFloorIndexFromZ(player ? player.z : 0);
+  const grid = getGridForFloor(fIdx);
+  const N = grid.length;
   if (N === 0 || r < 0 || r >= N || c < 0 || c >= N) return true;
-  const t = activeMapGrid[r][c];
+  const t = grid[r][c];
   if (t === 1) return true;
-  if (t === 3 && (phase === 'prep' || player.status === 'jailed')) return true;
+  if (fIdx === 0 && t === 3 && (phase === 'prep' || (player && player.status === 'jailed'))) return true;
   return false;
 }
 
-function collidesWithMap(x, y, radius, phase, player) {
+function collidesWithMap(x, y, radius, phase, player, floorIdxOverride) {
   if (player && player.inMysteryRoom) {
     const ud = judgementHallGroup ? judgementHallGroup.userData : null;
     const minX = ud ? ud.minX / WORLD_SCALE : (MYSTERY_ORIGIN_X - MYSTERY_HALF_W);
@@ -1007,16 +1147,22 @@ function collidesWithMap(x, y, radius, phase, player) {
     }
     return false;
   }
+  const fIdx = (typeof floorIdxOverride === 'number')
+    ? floorIdxOverride
+    : getFloorIndexFromZ(player ? player.z : 0);
   const minC = Math.floor((x - radius) / TILE_SIZE), maxC = Math.floor((x + radius) / TILE_SIZE);
   const minR = Math.floor((y - radius) / TILE_SIZE), maxR = Math.floor((y + radius) / TILE_SIZE);
   for (let r = minR; r <= maxR; r++) {
     for (let c = minC; c <= maxC; c++) {
-      if (isSolidTileForPlayer(r, c, phase, player)) {
+      if (isSolidTileForPlayer(r, c, phase, player, fIdx)) {
         const cx = Math.max(c * TILE_SIZE, Math.min(x, (c + 1) * TILE_SIZE));
         const cy = Math.max(r * TILE_SIZE, Math.min(y, (r + 1) * TILE_SIZE));
         if ((x - cx) ** 2 + (y - cy) ** 2 < radius * radius) return true;
       }
     }
+  }
+  if (activeMapPropColliders.length > 0 && typeof BRMaps !== 'undefined' && typeof BRMaps.collidesWithProps === 'function') {
+    if (BRMaps.collidesWithProps(x, y, radius, fIdx, activeMapPropColliders)) return true;
   }
   return false;
 }
@@ -1026,31 +1172,61 @@ function moveWithCollision(player, vx, vy, dt, phase) {
   if (!collidesWithMap(nx, player.y, PLAYER_RADIUS, phase, player)) player.x = nx;
   const ny = player.y + vy * dt;
   if (!collidesWithMap(player.x, ny, PLAYER_RADIUS, phase, player)) player.y = ny;
+  updatePlayerElevation(player);
 }
 
-function hasLineOfSight(x1, y1, x2, y2) {
+function hasLineOfSight(x1, y1, x2, y2, z1 = 0, z2 = 0) {
+  if (!isOnSameFloorBand(z1, z2)) return false;
+  const avgZ = ((Number(z1) || 0) + (Number(z2) || 0)) * 0.5;
+  const fIdx = getFloorIndexFromZ(avgZ);
+  const grid = getGridForFloor(fIdx);
+  const N = grid.length;
+  if (N === 0) return false;
   const dist = Math.hypot(x2 - x1, y2 - y1);
   const steps = Math.ceil(dist / 10);
   for (let i = 1; i < steps; i++) {
     const t = i / steps;
     const r = Math.floor((y1 + (y2 - y1) * t) / TILE_SIZE);
     const c = Math.floor((x1 + (x2 - x1) * t) / TILE_SIZE);
-    if (r < 0 || r >= activeMapGrid.length || c < 0 || c >= activeMapGrid.length) return false;
-    if (activeMapGrid[r][c] === 1) return false;
+    if (r < 0 || r >= N || c < 0 || c >= N) return false;
+    if (grid[r][c] === 1) return false;
+  }
+  if (activeMapPropColliders.length > 0 && typeof BRMaps !== 'undefined' && typeof BRMaps.rayBlockedByProps === 'function') {
+    if (BRMaps.rayBlockedByProps(x1, y1, x2, y2, fIdx, activeMapPropColliders)) return false;
   }
   return true;
 }
 
-function castRayToWall(x, y, yaw, maxDist) {
+function castRayToWall(x, y, yaw, maxDist, z = 0) {
+  const fIdx = getFloorIndexFromZ(z);
+  const grid = getGridForFloor(fIdx);
+  const N = grid.length;
+  if (N === 0) return 0;
   const fx = -Math.sin(yaw), fy = -Math.cos(yaw);
   const step = 8;
+  let wallDist = maxDist;
   for (let d = step; d <= maxDist; d += step) {
     const px = x + fx * d, py = y + fy * d;
     const r = Math.floor(py / TILE_SIZE), c = Math.floor(px / TILE_SIZE);
-    if (r < 0 || r >= activeMapGrid.length || c < 0 || c >= activeMapGrid.length) return Math.max(0, d - step);
-    if (activeMapGrid[r][c] === 1) return Math.max(0, d - step);
+    if (r < 0 || r >= N || c < 0 || c >= N) { wallDist = Math.max(0, d - step); break; }
+    if (grid[r][c] === 1) { wallDist = Math.max(0, d - step); break; }
   }
-  return maxDist;
+  if (wallDist > 0 && activeMapPropColliders.length > 0 && typeof BRMaps !== 'undefined') {
+    if (typeof BRMaps.castRayToProps === 'function') {
+      const propDist = BRMaps.castRayToProps(x, y, yaw, wallDist, fIdx, activeMapPropColliders);
+      if (typeof propDist === 'number' && isFinite(propDist) && propDist < wallDist) {
+        wallDist = Math.max(0, propDist);
+      }
+    } else if (typeof BRMaps.rayBlockedByProps === 'function') {
+      for (let d = step; d <= wallDist; d += step) {
+        if (BRMaps.rayBlockedByProps(x, y, x + fx * d, y + fy * d, fIdx, activeMapPropColliders)) {
+          wallDist = Math.max(0, d - step);
+          break;
+        }
+      }
+    }
+  }
+  return wallDist;
 }
 
 function distPointToBeam(px, py, sx, sy, yaw, beamDist) {
@@ -1089,37 +1265,40 @@ function recordPlayerPosHistory(p, nowMs = performance.now()) {
   if (!p) return;
   if (!p.posHistory) p.posHistory = [];
   const hist = p.posHistory;
+  const pz = Number(p.z) || 0;
   const last = hist[hist.length - 1];
   if (last && ((typeof last.tpSeq === 'number' && typeof p.tpSeq === 'number' && last.tpSeq !== p.tpSeq) || Math.hypot(p.x - last.x, p.y - last.y) > 220)) {
     hist.length = 0;
   }
   const curLast = hist[hist.length - 1];
-  if (curLast && (nowMs - curLast.t < 16) && Math.hypot(p.x - curLast.x, p.y - curLast.y) < 1) return;
-  hist.push({ t: nowMs, x: p.x, y: p.y, tpSeq: p.tpSeq });
+  if (curLast && (nowMs - curLast.t < 16) && Math.hypot(p.x - curLast.x, p.y - curLast.y) < 1 && Math.abs(pz - (curLast.z || 0)) < 0.02) return;
+  hist.push({ t: nowMs, x: p.x, y: p.y, z: pz, tpSeq: p.tpSeq });
   while (hist.length > 40 || (hist.length > 1 && nowMs - hist[0].t > 850)) {
     hist.shift();
   }
 }
 
 function getPlayerPosAtTime(p, targetMs) {
-  if (!p) return { x: 0, y: 0 };
+  if (!p) return { x: 0, y: 0, z: 0 };
+  const pz = Number(p.z) || 0;
   const hist = p.posHistory;
-  if (!hist || hist.length === 0) return { x: p.x, y: p.y };
+  if (!hist || hist.length === 0) return { x: p.x, y: p.y, z: pz };
   const newest = hist[hist.length - 1];
   if (typeof newest.tpSeq === 'number' && typeof p.tpSeq === 'number' && newest.tpSeq !== p.tpSeq) {
-    return { x: p.x, y: p.y };
+    return { x: p.x, y: p.y, z: pz };
   }
-  if (targetMs <= hist[0].t) return { x: hist[0].x, y: hist[0].y };
-  if (targetMs > newest.t) return { x: p.x, y: p.y };
+  if (targetMs <= hist[0].t) return { x: hist[0].x, y: hist[0].y, z: hist[0].z || 0 };
+  if (targetMs > newest.t) return { x: p.x, y: p.y, z: pz };
   for (let i = hist.length - 1; i > 0; i--) {
     const a = hist[i - 1], b = hist[i];
     if (targetMs >= a.t && targetMs <= b.t) {
       const span = Math.max(1, b.t - a.t);
       const frac = Math.max(0, Math.min(1, (targetMs - a.t) / span));
-      return { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac };
+      const az = a.z || 0, bz = b.z || 0;
+      return { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac, z: az + (bz - az) * frac };
     }
   }
-  return { x: newest.x, y: newest.y };
+  return { x: newest.x, y: newest.y, z: newest.z || 0 };
 }
 
 function isInRescueZone(x, y, extra = 0) {
@@ -1142,7 +1321,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x1b1809);
 scene.fog = new THREE.FogExp2(0x1b1809, 0.038);
 
-const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 115);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 145);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
@@ -1157,7 +1336,7 @@ scene.add(ambientLight);
 const hemiLight = new THREE.HemisphereLight(0xfff6d1, 0x4d431b, 0.45);
 scene.add(hemiLight);
 
-const playerFlashLight = new THREE.PointLight(0xfff2c6, 0.75, 18);
+const playerFlashLight = new THREE.PointLight(0xfff2c6, 0, 18);
 scene.add(playerFlashLight);
 
 // Toàn bộ PointLight giữ visible=true cố định trong scene (chỉ chỉnh intensity=0 khi tắt)
@@ -1222,131 +1401,163 @@ function releaseAllFxLights() {
   fxLightPool.forEach(releaseFxLight);
 }
 
-function createBackroomsWallTexture() {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#d8c56a'; g.fillRect(0, 0, 256, 256);
-  g.fillStyle = '#c5b054';
-  for (let x = 0; x < 256; x += 24) {
-    g.fillRect(x, 0, 8, 256); g.fillStyle = '#cbb75c';
-    for (let y = 16; y < 256; y += 32) {
-      g.beginPath(); g.moveTo(x + 16, y - 7); g.lineTo(x + 20, y); g.lineTo(x + 16, y + 7); g.lineTo(x + 12, y); g.closePath(); g.fill();
-    }
-    g.fillStyle = '#c5b054';
-  }
-  g.fillStyle = 'rgba(72, 60, 18, 0.14)'; g.fillRect(0, 185, 256, 55);
-  g.fillStyle = '#52441b'; g.fillRect(0, 236, 256, 20);
-  g.fillStyle = '#736129'; g.fillRect(0, 0, 256, 8);
-  const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; return tex;
-}
-
-function createCarpetTexture() {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#9b8b47'; g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 1600; i++) {
-    g.fillStyle = Math.random() > 0.5 ? 'rgba(65,55,18,0.2)' : 'rgba(218,200,118,0.13)';
-    g.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
-  }
-  g.fillStyle = 'rgba(55,48,16,0.15)'; g.beginPath(); g.arc(90, 130, 52, 0, Math.PI * 2); g.fill();
-  const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(MAP_SIZE, MAP_SIZE); return tex;
-}
-
-function createCeilingTexture() {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#c4ba87'; g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = '#7d7550'; g.lineWidth = 4;
-  g.strokeRect(2, 2, 124, 124); g.strokeRect(130, 2, 124, 124);
-  g.strokeRect(2, 130, 124, 124); g.strokeRect(130, 130, 124, 124);
-  const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(MAP_SIZE, MAP_SIZE); return tex;
-}
-
-const sharedWallMat = new THREE.MeshStandardMaterial({ map: createBackroomsWallTexture(), roughness: 0.85 });
-const sharedFloorMat = new THREE.MeshStandardMaterial({ map: createCarpetTexture(), roughness: 0.92 });
-const sharedCeilMat = new THREE.MeshStandardMaterial({ map: createCeilingTexture(), roughness: 0.85 });
-
-let worldGroup = null, cageBarsGroup = null, cageBarMat = null, jailRing = null, lampInstMat = null;
+let worldGroup = null, cageBarsGroup = null, cageBarMat = null, jailRing = null;
 let powerGeneratorMesh = null, signalTowerMesh = null, mysteryDoorMesh = null;
 const trapMeshes = {};
-const minimapBaseCanvas = document.createElement('canvas'); minimapBaseCanvas.width = 160; minimapBaseCanvas.height = 160;
+const minimapBaseCanvas = document.createElement('canvas'); minimapBaseCanvas.width = 320; minimapBaseCanvas.height = 320;
+const minimapBaseCanvasUpper = document.createElement('canvas'); minimapBaseCanvasUpper.width = 320; minimapBaseCanvasUpper.height = 320;
 
-function rebuildMinimapBase(grid) {
-  const N = grid.length, cell = minimapBaseCanvas.width / N;
-  const g = minimapBaseCanvas.getContext('2d'); g.clearRect(0, 0, 160, 160);
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-    const t = grid[r][c];
-    if (t === 1) g.fillStyle = '#5c5228'; else if (t === 2) g.fillStyle = '#e3c852'; else g.fillStyle = '#1f1c0e';
-    g.fillRect(c * cell, r * cell, cell + 0.35, cell + 0.35);
+function renderMinimapFloorToCanvas(canvas, grid, wallCol, floorCol, jailCol, stairCol, stairs, propColliders, floorIdx, tallPropCol, lowPropCol) {
+  const N = grid.length, cell = canvas.width / N;
+  const g = canvas.getContext('2d');
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      const t = grid[r][c];
+      if (t === 1) g.fillStyle = wallCol;
+      else if (t === 2) g.fillStyle = jailCol;
+      else if (t === 4) g.fillStyle = stairCol;
+      else g.fillStyle = floorCol;
+      g.fillRect(c * cell, r * cell, cell + 0.35, cell + 0.35);
+    }
+  }
+  if (propColliders && propColliders.length > 0) {
+    const fTarget = floorIdx || 0;
+    for (let i = 0; i < propColliders.length; i++) {
+      const col = propColliders[i];
+      if ((col.floor || 0) !== fTarget) continue;
+      if (col.noSpawn) continue;
+      const px0 = (col.minX / TILE_SIZE) * cell;
+      const py0 = (col.minY / TILE_SIZE) * cell;
+      const pw = Math.max(1.2, ((col.maxX - col.minX) / TILE_SIZE) * cell);
+      const ph = Math.max(1.2, ((col.maxY - col.minY) / TILE_SIZE) * cell);
+      g.fillStyle = col.blocksLos ? (tallPropCol || '#7a95ab') : (lowPropCol || '#526b80');
+      g.fillRect(px0, py0, pw, ph);
+    }
+  }
+  if (stairs && stairs.length > 0) {
+    for (let i = 0; i < stairs.length; i++) {
+      const st = stairs[i];
+      const x0 = st.minC * cell, y0 = st.minR * cell;
+      const bw = (st.maxC - st.minC + 1) * cell;
+      const bh = (st.maxR - st.minR + 1) * cell;
+      g.fillStyle = 'rgba(245, 158, 11, 0.32)';
+      g.fillRect(x0, y0, bw, bh);
+      g.strokeStyle = '#38bdf8';
+      g.lineWidth = Math.max(0.7, cell * 0.18);
+      g.strokeRect(x0 + 0.3, y0 + 0.3, bw - 0.6, bh - 0.6);
+      // Draw crisp stair step lines inside the shaft
+      g.strokeStyle = '#fbbf24';
+      g.lineWidth = Math.max(0.5, cell * 0.14);
+      const horizontalSteps = (st.dir === 'N' || st.dir === 'S');
+      const steps = 6;
+      for (let s = 1; s < steps; s++) {
+        const frac = s / steps;
+        g.beginPath();
+        if (horizontalSteps) {
+          const sy = y0 + bh * frac;
+          g.moveTo(x0 + cell * 0.15, sy);
+          g.lineTo(x0 + bw - cell * 0.15, sy);
+        } else {
+          const sx = x0 + bw * frac;
+          g.moveTo(sx, y0 + cell * 0.15);
+          g.lineTo(sx, y0 + bh - cell * 0.15);
+        }
+        g.stroke();
+      }
+    }
   }
 }
 
-function disposeWorldGroup(grp) {
-  if (!grp) return;
-  grp.traverse(child => {
-    if (child.geometry) child.geometry.dispose();
-    if (child.material) {
-      const mats = Array.isArray(child.material) ? child.material : [child.material];
-      mats.forEach(m => {
-        if (m === sharedWallMat || m === sharedFloorMat || m === sharedCeilMat) return;
-        if (m.map) m.map.dispose();
-        m.dispose();
-      });
-    }
-  });
+function rebuildMinimapBase(grid, mapId, gridUpper = activeMapGridUpper, stairs = activeMapStairs, propColliders = activeMapPropColliders) {
+  const meta = getMapMeta(mapId || currentMapId);
+  const wallCol = meta.minimapWallColor || '#5c5228';
+  const floorCol = meta.minimapFloorColor || '#1f1c0e';
+  const jailCol = meta.minimapJailColor || '#e3c852';
+  renderMinimapFloorToCanvas(minimapBaseCanvas, grid, wallCol, floorCol, jailCol, '#1d3b53', stairs, propColliders, 0, '#7a95ab', '#506a7f');
+  if (gridUpper && gridUpper.length === grid.length) {
+    renderMinimapFloorToCanvas(minimapBaseCanvasUpper, gridUpper, '#36506b', '#142334', jailCol, '#4a3210', stairs, propColliders, 1, '#79aed4', '#4e7796');
+  } else {
+    minimapBaseCanvasUpper.getContext('2d').clearRect(0, 0, minimapBaseCanvasUpper.width, minimapBaseCanvasUpper.height);
+  }
 }
 
-function rebuildBackroomsWorld3D(grid) {
-  if (worldGroup) {
+function disposeCurrentMapWorld() {
+  if (typeof BRMaps !== 'undefined' && typeof BRMaps.disposeMap3D === 'function') {
+    BRMaps.disposeMap3D(scene);
+  } else if (worldGroup) {
     scene.remove(worldGroup);
-    disposeWorldGroup(worldGroup);
+    disposeObject3D(worldGroup);
   }
-  worldGroup = new THREE.Group(); scene.add(worldGroup);
-  const N = grid.length, worldW = N * 4, wallH = 3.6;
+  worldGroup = null;
+  cageBarsGroup = null;
+  cageBarMat = null;
+  jailRing = null;
+  activeMapGridUpper = null;
+  activeMapStairs = [];
+  activeMapRooms = [];
+  activeMapPropColliders = [];
+  flowToStairUpper = [];
+  flowToStairLower = [];
+  lastMapBuildStats = null;
+  lastMapVisualDebug = null;
+  if (typeof minimapFloorPill !== 'undefined' && minimapFloorPill) {
+    setElClass(minimapFloorPill, 'hidden', true);
+  }
+}
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldW), sharedFloorMat);
-  floor.rotation.x = -Math.PI / 2; floor.position.set(worldW / 2, 0, worldW / 2); worldGroup.add(floor);
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(worldW, worldW), sharedCeilMat);
-  ceil.rotation.x = Math.PI / 2; ceil.position.set(worldW / 2, wallH, worldW / 2); worldGroup.add(ceil);
+function updateHudMapBadge(mapId) {
+  const meta = getMapMeta(mapId || currentMapId);
+  const isAirport = (meta.id === 'level36');
+  if (typeof hudMapBadge !== 'undefined' && hudMapBadge) {
+    setElText(hudMapBadge, meta.badgeText || (isAirport ? '✈️ Level 36: Sân Bay' : '🗺️ Level 0'));
+    setElClass(hudMapBadge, 'map-level36', isAirport);
+    setElClass(hudMapBadge, 'hidden', false);
+  }
+  const mmWrap = document.getElementById('minimap-wrap');
+  if (mmWrap) setElClass(mmWrap, 'map-level36', isAirport);
+}
 
-  const wallPositions = [], lampPositions = [], gatePositions = [];
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-    const t = grid[r][c], wx = (c + 0.5) * 4, wz = (r + 0.5) * 4;
-    if (t === 1) wallPositions.push([wx, wz]);
-    else { if (r % 2 === 1 && c % 2 === 1) lampPositions.push([wx, wz]); if (t === 3) gatePositions.push([wx, wz]); }
+function rebuildBackroomsWorld3D(grid, mapId, mapSeed) {
+  const safeId = (mapId === 'level36') ? 'level36' : 'level0';
+  const safeSeed = (typeof mapSeed === 'number' && isFinite(mapSeed) && mapSeed > 0) ? (mapSeed >>> 0) : 1;
+  currentMapId = safeId;
+  currentMapSeed = safeSeed;
+
+  disposeCurrentMapWorld();
+
+  if (typeof BRMaps !== 'undefined' && typeof BRMaps.buildMap3D === 'function') {
+    const built = BRMaps.buildMap3D(scene, grid, safeId, safeSeed) || {};
+    worldGroup = built.worldGroup || null;
+    cageBarsGroup = built.cageBarsGroup || null;
+    cageBarMat = built.cageBarMat || null;
+    jailRing = built.jailRing || null;
+    activeMapGridUpper = built.gridUpper || null;
+    activeMapStairs = Array.isArray(built.stairs) ? built.stairs : [];
+    activeMapRooms = Array.isArray(built.rooms) ? built.rooms : [];
+    activeMapPropColliders = Array.isArray(built.propColliders) ? built.propColliders : [];
+    lastMapBuildStats = {
+      mapId: built.mapId || safeId,
+      seed: built.seed || safeSeed,
+      workingLights: built.workingLights || 0,
+      deadLights: built.deadLights || 0,
+      flickeringLights: built.flickeringLights || 0,
+      propCount: built.propCount || 0,
+      propColliderCount: activeMapPropColliders.length,
+      stairCount: built.stairCount || activeMapStairs.length,
+      roomCount: built.roomCount || activeMapRooms.length
+    };
   }
 
-  const dummy = new THREE.Object3D();
-  const wallInst = new THREE.InstancedMesh(new THREE.BoxGeometry(4, wallH, 4), sharedWallMat, wallPositions.length);
-  wallPositions.forEach(([wx, wz], i) => { dummy.position.set(wx, wallH / 2, wz); dummy.updateMatrix(); wallInst.setMatrixAt(i, dummy.matrix); });
-  wallInst.instanceMatrix.needsUpdate = true; worldGroup.add(wallInst);
-
-  lampInstMat = new THREE.MeshBasicMaterial({ color: 0xfffce0 });
-  const lampInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.7, 0.08, 0.55), lampInstMat, lampPositions.length);
-  lampPositions.forEach(([wx, wz], i) => { dummy.position.set(wx, wallH - 0.05, wz); dummy.updateMatrix(); lampInst.setMatrixAt(i, dummy.matrix); });
-  lampInst.instanceMatrix.needsUpdate = true; worldGroup.add(lampInst);
-
+  const meta = getMapMeta(safeId);
   const cx = (CENTER_TILE + 0.5) * 4;
-  const centerFloor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.MeshStandardMaterial({ color: 0x2d2b24, roughness: 0.78 }));
-  centerFloor.rotation.x = -Math.PI / 2; centerFloor.position.set(cx, 0.02, cx); worldGroup.add(centerFloor);
+  centerLight.color.setHex(meta.centerLightColor != null ? meta.centerLightColor : 0xffdf6b);
+  centerLight.intensity = meta.centerLightIntensity != null ? meta.centerLightIntensity : 1.4;
+  centerLight.distance = (safeId === 'level36') ? 18 : 24;
+  centerLight.position.set(cx, meta.centerLightY != null ? meta.centerLightY : 3.0, cx);
 
-  jailRing = new THREE.Mesh(new THREE.RingGeometry(1.8, 2.3, 32), new THREE.MeshBasicMaterial({ color: 0xf0da75, side: THREE.DoubleSide }));
-  jailRing.rotation.x = -Math.PI / 2; jailRing.position.set(cx, 0.04, cx); worldGroup.add(jailRing);
-
-  const jailSign = createNameTagSprite('⛓️ LỒNG GIAM ⛓️', '#f0da75', 3.0, 0.72);
-  jailSign.position.set(cx, 2.65, cx); worldGroup.add(jailSign);
-
-  cageBarsGroup = new THREE.Group();
-  const barGeo = new THREE.CylinderGeometry(0.075, 0.075, wallH, 8);
-  cageBarMat = new THREE.MeshBasicMaterial({ color: 0xff4757, transparent: true, opacity: 0.82 });
-  gatePositions.forEach(([wx, wz]) => {
-    for (let offset = -1.2; offset <= 1.2; offset += 1.2) {
-      const b1 = new THREE.Mesh(barGeo, cageBarMat); b1.position.set(wx + offset, wallH / 2, wz); cageBarsGroup.add(b1);
-      const b2 = new THREE.Mesh(barGeo, cageBarMat); b2.position.set(wx, wallH / 2, wz + offset); cageBarsGroup.add(b2);
-    }
-  });
-  worldGroup.add(cageBarsGroup);
-  rebuildMinimapBase(grid);
+  rebuildMinimapBase(grid, safeId, activeMapGridUpper, activeMapStairs, activeMapPropColliders);
+  updateHudMapBadge(safeId);
 }
 
 const groundItemMeshes = {}, activeFlashBeams = [], activeBlasters3D = [], activeShadeSouls3D = [], activeVoidBursts3D = [], activeTotemBursts3D = [], playerMeshes = {};
@@ -1397,9 +1608,10 @@ function createTotemAuraGroup() {
 }
 
 // Vụ nổ hạt vàng-ngọc 3D khi Totem Bất Tử kích hoạt (0 PointLight)
-function spawnTotemBurst3D(x, y) {
+function spawnTotemBurst3D(x, y, z = 0) {
+  const floorY = getFloorHeight3D(z, currentMapId);
   const grp = new THREE.Group();
-  grp.position.set(x * WORLD_SCALE, 0.15, y * WORLD_SCALE);
+  grp.position.set(x * WORLD_SCALE, 0.15 + floorY, y * WORLD_SCALE);
   const ringMat = new THREE.MeshBasicMaterial({
     color: 0xfde047, transparent: true, opacity: 0.92, side: THREE.DoubleSide,
     depthWrite: false, blending: THREE.AdditiveBlending
@@ -1447,36 +1659,42 @@ function createGroundItemMesh() {
   grp.userData = { fl }; return grp;
 }
 
-function spawnFlashBeamEffect(x, y, yaw) {
+function spawnFlashBeamEffect(x, y, yaw, z = 0) {
+  const fxZ = Number(z) || 0;
+  const floorY = getFloorHeight3D(fxZ, currentMapId);
   const length = FLASH_RANGE * WORLD_SCALE;
   const radius = Math.tan(FLASH_HALF_ANGLE) * length * 0.68;
   const geo = new THREE.ConeGeometry(radius, length, 22, 1, true);
   geo.translate(0, -length / 2, 0); geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({ color: 0xffffe8, transparent: true, opacity: 0.56, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
-  const cone = new THREE.Mesh(geo, mat); cone.position.set(x * WORLD_SCALE, 1.42, y * WORLD_SCALE); cone.rotation.y = yaw; scene.add(cone);
-  const lightSlot = acquireFxLight(0xffffff, 3.6, Math.max(26, length * 1.15));
-  lightSlot.light.position.set((x - Math.sin(yaw) * 65) * WORLD_SCALE, 1.65, (y - Math.cos(yaw) * 65) * WORLD_SCALE);
-  activeFlashBeams.push({ mesh: cone, lightSlot, life: 0.72, maxLife: 0.72 });
+  const cone = new THREE.Mesh(geo, mat); cone.position.set(x * WORLD_SCALE, 1.42 + floorY, y * WORLD_SCALE); cone.rotation.y = yaw; scene.add(cone);
+  const initScale = getSameFloorLightScale(fxZ, localPlayer.initialized ? (localPlayer.z || 0) : 0);
+  const lightSlot = acquireFxLight(0xffffff, 3.6 * initScale, Math.max(26, length * 1.15));
+  lightSlot.light.position.set((x - Math.sin(yaw) * 65) * WORLD_SCALE, 1.65 + floorY, (y - Math.cos(yaw) * 65) * WORLD_SCALE);
+  activeFlashBeams.push({ mesh: cone, lightSlot, z: fxZ, life: 0.72, maxLife: 0.72 });
 }
 
-function spawnGasterBlaster3D(x, y, yaw, beamDist, chargeSec, beamSec) {
+function spawnGasterBlaster3D(x, y, yaw, beamDist, chargeSec, beamSec, z = 0) {
+  const fxZ = Number(z) || 0;
+  const floorY = getFloorHeight3D(fxZ, currentMapId);
   const beamWorldLen = Math.max(1.5, beamDist * WORLD_SCALE);
   const mesh = createGasterBlasterMesh(beamWorldLen);
-  mesh.position.set(x * WORLD_SCALE, 1.92, y * WORLD_SCALE);
+  mesh.position.set(x * WORLD_SCALE, 1.92 + floorY, y * WORLD_SCALE);
   mesh.rotation.y = yaw;
   mesh.scale.set(0.15, 0.15, 0.15);
   scene.add(mesh);
 
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-  const lightSlot = acquireFxLight(0x38bdf8, 1.5, 32);
-  lightSlot.light.position.set(x * WORLD_SCALE + fx * 1.2, 1.92, y * WORLD_SCALE + fz * 1.2);
+  const initScale = getSameFloorLightScale(fxZ, localPlayer.initialized ? (localPlayer.z || 0) : 0);
+  const lightSlot = acquireFxLight(0x38bdf8, 1.5 * initScale, 32);
+  lightSlot.light.position.set(x * WORLD_SCALE + fx * 1.2, 1.92 + floorY, y * WORLD_SCALE + fz * 1.2);
 
   // Tính âm lượng theo khoảng cách tới đầu xương / đường tia laser (gần nghe cực đã, xa nhỏ dần)
   let vol = 0.96;
   if (localPlayer.initialized) {
     const dSkull = Math.hypot(localPlayer.x - x, localPlayer.y - y);
     const dLine = distPointToBeam(localPlayer.x, localPlayer.y, x, y, yaw, beamDist);
-    const nearest = Math.min(dSkull, dLine);
+    const nearest = Math.min(dSkull, dLine) + Math.abs((localPlayer.z || 0) - fxZ) * 220;
     vol = Math.max(0.32, Math.min(1.0, 1.0 - (nearest / 1450) * 0.68));
   }
   playGasterBlasterSound(vol);
@@ -1484,8 +1702,9 @@ function spawnGasterBlaster3D(x, y, yaw, beamDist, chargeSec, beamSec) {
   activeBlasters3D.push({
     mesh,
     lightSlot,
+    z: fxZ,
     baseX: x * WORLD_SCALE,
-    baseY: 1.92,
+    baseY: 1.92 + floorY,
     baseZ: y * WORLD_SCALE,
     yaw,
     elapsed: 0,
@@ -1495,35 +1714,38 @@ function spawnGasterBlaster3D(x, y, yaw, beamDist, chargeSec, beamSec) {
   });
 }
 
-function spawnShadeSoul3D(x, y, yaw, range, speed) {
+function spawnShadeSoul3D(x, y, yaw, range, speed, z = 0) {
+  const fxZ = Number(z) || 0;
+  const floorY = getFloorHeight3D(fxZ, currentMapId);
   const r = range || SHADE_SOUL_RANGE;
   const spd = speed || SHADE_SOUL_SPEED;
+  const initScale = getSameFloorLightScale(fxZ, localPlayer.initialized ? (localPlayer.z || 0) : 0);
 
   // 1. Hiệu ứng vòng nổ Hư Không đen-tím tại điểm phóng (giống ảnh mẫu)
   const burstMesh = createShadeSoulBurstMesh();
-  burstMesh.position.set(x * WORLD_SCALE, 1.48, y * WORLD_SCALE);
+  burstMesh.position.set(x * WORLD_SCALE, 1.48 + floorY, y * WORLD_SCALE);
   burstMesh.rotation.y = yaw;
   burstMesh.scale.set(0.35, 0.35, 0.35);
   scene.add(burstMesh);
-  const burstLightSlot = acquireFxLight(0xa78bfa, 3.6, 22);
-  burstLightSlot.light.position.set(x * WORLD_SCALE, 1.48, y * WORLD_SCALE);
-  activeVoidBursts3D.push({ mesh: burstMesh, lightSlot: burstLightSlot, elapsed: 0, duration: 0.42 });
+  const burstLightSlot = acquireFxLight(0xa78bfa, 3.6 * initScale, 22);
+  burstLightSlot.light.position.set(x * WORLD_SCALE, 1.48 + floorY, y * WORLD_SCALE);
+  activeVoidBursts3D.push({ mesh: burstMesh, lightSlot: burstLightSlot, z: fxZ, elapsed: 0, duration: 0.42 });
 
   // 2. Tinh linh Hư Không Shade Soul lao thẳng siêu xa xuyên tường
   const mesh = createShadeSoulMesh();
-  mesh.position.set(x * WORLD_SCALE, 1.48, y * WORLD_SCALE);
+  mesh.position.set(x * WORLD_SCALE, 1.48 + floorY, y * WORLD_SCALE);
   mesh.rotation.y = yaw;
   mesh.scale.set(0.45, 0.45, 0.45);
   scene.add(mesh);
-  const soulLightSlot = acquireFxLight(0x8b6dff, 3.2, 28);
-  soulLightSlot.light.position.set(x * WORLD_SCALE, 1.48, y * WORLD_SCALE);
+  const soulLightSlot = acquireFxLight(0x8b6dff, 3.2 * initScale, 28);
+  soulLightSlot.light.position.set(x * WORLD_SCALE, 1.48 + floorY, y * WORLD_SCALE);
 
   // Tính âm lượng theo khoảng cách gần nhất tới đường bay Shade Soul
   let vol = 0.96;
   if (localPlayer.initialized) {
     const dStart = Math.hypot(localPlayer.x - x, localPlayer.y - y);
     const dLine = distPointToBeam(localPlayer.x, localPlayer.y, x, y, yaw, r);
-    const nearest = Math.min(dStart, dLine);
+    const nearest = Math.min(dStart, dLine) + Math.abs((localPlayer.z || 0) - fxZ) * 220;
     vol = Math.max(0.32, Math.min(1.0, 1.0 - (nearest / 1450) * 0.68));
   }
   playShadeSoulSound(vol);
@@ -1531,8 +1753,10 @@ function spawnShadeSoul3D(x, y, yaw, range, speed) {
   activeShadeSouls3D.push({
     mesh,
     lightSlot: soulLightSlot,
+    z: fxZ,
     startX: x,
     startY: y,
+    baseY: 1.48 + floorY,
     yaw,
     traveled: 0,
     range: r,
@@ -1589,13 +1813,13 @@ let configuredDuration = 180, gamePhase = 'lobby', gameTimer = 0;
 let isFinalMinute = false, xrayActive = false, xrayCountdown = 0;
 let renderPlayers = [], renderItems = [], renderLuckyBlock = null, renderActiveEvent = null, renderTraps = []; const smoothPlayers = {};
 let localPlayer = {
-  x: 0, y: 0, vx: 0, vy: 0, tpSeq: -1, initialized: false,
+  x: 0, y: 0, z: 0, vx: 0, vy: 0, tpSeq: -1, initialized: false,
   moving: false, lastSentMoving: false, lastSentVx: 0, lastSentVy: 0,
   lastSentDirX: 0, lastSentDirY: 0, lastKeyMask: 0, lastEdgeSendMs: 0,
   lastCatchCheckMs: 0, stoppedAtMs: 0, wasInMysteryRoom: false,
   desyncSinceMs: 0, lastPickupCheckMs: 0, localFlashPendingUntilMs: 0
 };
-let lastPosSendMs = 0, lastLocalFlashMs = 0, swipeTipTimer = null, hudDirty = false, lastReqMapMs = 0, currentVisualMood = 'normal';
+let lastPosSendMs = 0, lastLocalFlashMs = 0, swipeTipTimer = null, hudDirty = false, lastReqMapMs = 0, currentVisualMood = 'normal', currentVisualMoodKey = '';
 
 // Valorant / Source-Engine Snapshot Interpolation Clock (slews <= ±2ms/frame)
 const interpClock = {
@@ -1712,7 +1936,7 @@ function advanceInterpClock(now, dtMs) {
 function sampleRemotePlayerInterp(p, sp, renderT, dt) {
   const snaps = sp.snapshots;
   if (!snaps || snaps.length === 0) {
-    return { x: p.x, y: p.y, yaw: p.yaw, extrapolating: false };
+    return { x: p.x, y: p.y, z: p.z || 0, yaw: p.yaw, extrapolating: false };
   }
 
   // Startup catch-up if an initial burst already bracketed desired renderT
@@ -1727,11 +1951,11 @@ function sampleRemotePlayerInterp(p, sp, renderT, dt) {
     if (renderT >= snaps[0].st) interpClock.hasBracketed = true;
   }
 
-  let ix = p.x, iy = p.y, iyaw = p.yaw, extrapolating = false;
+  let ix = p.x, iy = p.y, iz = p.z || 0, iyaw = p.yaw, extrapolating = false;
 
   if (snaps.length === 1 || renderT <= snaps[0].st) {
     const s0 = snaps[0];
-    ix = s0.x; iy = s0.y; iyaw = s0.yaw;
+    ix = s0.x; iy = s0.y; iz = s0.z || 0; iyaw = s0.yaw;
   } else {
     const last = snaps[snaps.length - 1];
     if (renderT <= last.st) {
@@ -1745,6 +1969,7 @@ function sampleRemotePlayerInterp(p, sp, renderT, dt) {
       const dtSec = spanMs / 1000;
       const dx = B.x - A.x, dy = B.y - A.y;
       const chord = Math.hypot(dx, dy);
+      iz = (A.z || 0) + ((B.z || 0) - (A.z || 0)) * u;
 
       if (dtSec > 0.22 || chord < 0.5) {
         ix = A.x + dx * u;
@@ -1767,7 +1992,7 @@ function sampleRemotePlayerInterp(p, sp, renderT, dt) {
         const h11 = u3 - u2;
         ix = h00 * A.x + h10 * m0x + h01 * B.x + h11 * m1x;
         iy = h00 * A.y + h10 * m0y + h01 * B.y + h11 * m1y;
-        if (!p.inMysteryRoom && collidesWithMap(ix, iy, PLAYER_RADIUS - 2, gamePhase, p)) {
+        if (!p.inMysteryRoom && collidesWithMap(ix, iy, PLAYER_RADIUS - 2, gamePhase, p, getFloorIndexFromZ(iz))) {
           ix = A.x + dx * u;
           iy = A.y + dy * u;
         }
@@ -1789,6 +2014,11 @@ function sampleRemotePlayerInterp(p, sp, renderT, dt) {
       } else {
         ix = last.x; iy = last.y;
       }
+      iz = last.z || 0;
+      if (!p.inMysteryRoom && activeMapGridUpper && activeMapStairs.length > 0 && typeof BRMaps !== 'undefined' && typeof BRMaps.getStairElevation === 'function') {
+        const szEx = BRMaps.getStairElevation(ix, iy, activeMapStairs);
+        if (szEx !== null && isFinite(szEx)) iz = szEx;
+      }
       iyaw = last.yaw;
     }
   }
@@ -1800,7 +2030,7 @@ function sampleRemotePlayerInterp(p, sp, renderT, dt) {
 
   // Smooth error blending when transitioning out of extrapolation or on minor corrections
   if (Math.hypot(ix - sp.x, iy - sp.y) > 220) {
-    sp.x = ix; sp.y = iy;
+    sp.x = ix; sp.y = iy; sp.z = iz;
     sp.errX = 0; sp.errY = 0;
     sp.lastExtrapolating = extrapolating;
   } else {
@@ -1823,13 +2053,15 @@ function sampleRemotePlayerInterp(p, sp, renderT, dt) {
       sp.x = ix + sp.errX;
       sp.y = iy + sp.errY;
     }
+    const zAlpha = 1 - Math.exp(-24 * dt);
+    sp.z = (typeof sp.z === 'number') ? (sp.z + (iz - sp.z) * zAlpha) : iz;
   }
 
   let dyaw = iyaw - sp.yaw;
   while (dyaw > Math.PI) dyaw -= Math.PI * 2;
   while (dyaw < -Math.PI) dyaw += Math.PI * 2;
   sp.yaw += dyaw * (1 - Math.exp(-26 * dt));
-  return { x: sp.x, y: sp.y, yaw: sp.yaw, extrapolating };
+  return { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw, extrapolating };
 }
 
 const menuScreen = document.getElementById('menu-screen');
@@ -1856,6 +2088,7 @@ const hudRole = document.getElementById('hud-role');
 const hudHearts = document.getElementById('hud-hearts');
 const hudTimer = document.getElementById('hud-timer');
 const hudStats = document.getElementById('hud-stats');
+const hudMapBadge = document.getElementById('hud-map-badge');
 const hudNetPing = document.getElementById('hud-net-ping');
 const hudItemBadge = document.getElementById('hud-item-badge');
 const hudXrayBadge = document.getElementById('hud-xray-badge');
@@ -1898,6 +2131,7 @@ function triggerTotemPopOverlay() {
   }, 1350);
 }
 const minimapOffline = document.getElementById('minimap-offline');
+const minimapFloorPill = document.getElementById('minimap-floor-pill');
 const seekerSkillPicker = document.getElementById('seeker-skill-picker');
 const sspCountdown = document.getElementById('ssp-countdown');
 const sspCards = Array.from(document.querySelectorAll('.ssp-card'));
@@ -1957,6 +2191,10 @@ function showScreen(sc) {
   [menuScreen, lobbyScreen, gameScreen].forEach(s => s.classList.remove('active'));
   sc.classList.add('active');
   if (sc !== gameScreen && document.pointerLockElement) document.exitPointerLock();
+  if (sc === menuScreen) {
+    disposeCurrentMapWorld();
+    if (hudMapBadge) setElClass(hudMapBadge, 'hidden', true);
+  }
   if (sc === menuScreen || sc === lobbyScreen) {
     stopGameBgm();
     startLobbyBgm(false);
@@ -1991,7 +2229,7 @@ function createPlayerObj(id, name, cosmetics, isBot = false) {
     wantsSans: secretWanted === 'sans',
     wantsKnight: secretWanted === 'knight',
     sansActive: false, knightActive: false, secretChar: null, isBot,
-    x: (CENTER_TILE + 0.5) * TILE_SIZE, y: (CENTER_TILE + 0.5) * TILE_SIZE,
+    x: (CENTER_TILE + 0.5) * TILE_SIZE, y: (CENTER_TILE + 0.5) * TILE_SIZE, z: 0,
     yaw: 0, tpSeq: 0, role: 'hider', status: 'alive', hearts: HIDER_MAX_HEARTS, elimReason: '',
     lockTimer: 0, graceTimer: 0, blindTimer: 0, stunTimer: 0, stunSource: 'sans', blasterCooldown: 0, shadeCooldown: 0, boostTimer: 0, boostCooldown: 0, luckySpeedTimer: 0, luckyVisionTimer: 0, luckyExposedTimer: 0, luckyInvisTimer: 0, hasItem: false,
     inMysteryRoom: false, mysteryReturnPos: null, hasCloakSkill: false, cloakTimer: 0, hasTotem: false, totemShieldTimer: 0,
@@ -2075,17 +2313,17 @@ function hostMaintainFlashlights() {
     let bestTile = null;
     for (let attempt = 0; attempt < 25; attempt++) {
       const cand = validFloorTiles[Math.floor(Math.random() * validFloorTiles.length)];
-      const cx = (cand.c + 0.5) * TILE_SIZE, cy = (cand.r + 0.5) * TILE_SIZE;
-      const closeItem = hostRoom.items.some(it => Math.hypot(it.x - cx, it.y - cy) < TILE_SIZE * 5);
-      const closePl = Object.values(hostRoom.players).some(p => Math.hypot(p.x - cx, p.y - cy) < TILE_SIZE * 2.5);
-      if (!closeItem && !closePl) { bestTile = { x: cx, y: cy }; break; }
+      const cx = (cand.c + 0.5) * TILE_SIZE, cy = (cand.r + 0.5) * TILE_SIZE, cz = cand.z || 0;
+      const closeItem = hostRoom.items.some(it => isOnSameFloorBand(it.z, cz) && Math.hypot(it.x - cx, it.y - cy) < TILE_SIZE * 5);
+      const closePl = Object.values(hostRoom.players).some(p => isOnSameFloorBand(p.z, cz) && Math.hypot(p.x - cx, p.y - cy) < TILE_SIZE * 2.5);
+      if (!closeItem && !closePl && isSpawnPosClearOfProps(cx, cy, cz, 4)) { bestTile = { x: cx, y: cy, z: cz }; break; }
     }
     if (!bestTile) {
       const fb = validFloorTiles[Math.floor(Math.random() * validFloorTiles.length)];
-      bestTile = { x: (fb.c + 0.5) * TILE_SIZE, y: (fb.r + 0.5) * TILE_SIZE };
+      bestTile = { x: (fb.c + 0.5) * TILE_SIZE, y: (fb.r + 0.5) * TILE_SIZE, z: fb.z || 0 };
     }
     itemUidCounter++;
-    hostRoom.items.push({ id: 'fl-' + itemUidCounter, x: Math.round(bestTile.x), y: Math.round(bestTile.y) });
+    hostRoom.items.push({ id: 'fl-' + itemUidCounter, x: Math.round(bestTile.x), y: Math.round(bestTile.y), z: bestTile.z || 0 });
   }
 }
 
@@ -2094,18 +2332,18 @@ function hostSpawnLuckyBlock() {
   let bestTile = null;
   for (let attempt = 0; attempt < 30; attempt++) {
     const cand = validFloorTiles[Math.floor(Math.random() * validFloorTiles.length)];
-    const cx = (cand.c + 0.5) * TILE_SIZE, cy = (cand.r + 0.5) * TILE_SIZE;
-    const closePl = Object.values(hostRoom.players).some(p => Math.hypot(p.x - cx, p.y - cy) < TILE_SIZE * 4);
-    const closeItem = hostRoom.items.some(it => Math.hypot(it.x - cx, it.y - cy) < TILE_SIZE * 2.5);
-    if (!closePl && !closeItem) { bestTile = { x: cx, y: cy }; break; }
+    const cx = (cand.c + 0.5) * TILE_SIZE, cy = (cand.r + 0.5) * TILE_SIZE, cz = cand.z || 0;
+    const closePl = Object.values(hostRoom.players).some(p => isOnSameFloorBand(p.z, cz) && Math.hypot(p.x - cx, p.y - cy) < TILE_SIZE * 4);
+    const closeItem = hostRoom.items.some(it => isOnSameFloorBand(it.z, cz) && Math.hypot(it.x - cx, it.y - cy) < TILE_SIZE * 2.5);
+    if (!closePl && !closeItem && isSpawnPosClearOfProps(cx, cy, cz, 4)) { bestTile = { x: cx, y: cy, z: cz }; break; }
   }
   if (!bestTile) {
     const fb = validFloorTiles[Math.floor(Math.random() * validFloorTiles.length)];
-    bestTile = { x: (fb.c + 0.5) * TILE_SIZE, y: (fb.r + 0.5) * TILE_SIZE };
+    bestTile = { x: (fb.c + 0.5) * TILE_SIZE, y: (fb.r + 0.5) * TILE_SIZE, z: fb.z || 0 };
   }
   itemUidCounter++;
   // Bí mật: KHÔNG gửi bất kỳ thông báo toast nào cho phòng khi Lucky Block xuất hiện
-  hostRoom.luckyBlock = { id: 'lb-' + itemUidCounter, x: Math.round(bestTile.x), y: Math.round(bestTile.y) };
+  hostRoom.luckyBlock = { id: 'lb-' + itemUidCounter, x: Math.round(bestTile.x), y: Math.round(bestTile.y), z: bestTile.z || 0 };
 }
 
 function hostBroadcastGameState(urgent = false, isEdge = false) {
@@ -2123,10 +2361,10 @@ function hostBroadcastGameState(urgent = false, isEdge = false) {
     type: 'gameState', st: serverNow, _urgent: !!urgent, _edge: !!isEdge, phase: hostRoom.phase, timer: Math.ceil(hostRoom.timer),
     isFinalMinute: inFinalMin, xrayActive: pulseOn, xrayCountdown: pulseCountdown, items: hostRoom.items, luckyBlock: hostRoom.luckyBlock,
     activeEvent: hostRoom.phase === 'playing' ? serializeActiveEvent(hostRoom.activeEvent) : null,
-    traps: (hostRoom.traps || []).map(tr => ({ id: tr.id, x: tr.x, y: tr.y, o: tr.o })),
+    traps: (hostRoom.traps || []).map(tr => ({ id: tr.id, x: tr.x, y: tr.y, z: tr.z || 0, o: tr.o })),
     players: players.map(p => ({
       id: p.id, name: p.name, skin: p.skin, hat: p.hat, sansActive: !!p.sansActive, knightActive: !!p.knightActive, secretChar: p.secretChar || null,
-      x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10,
+      x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, z: Math.round((p.z || 0) * 100) / 100,
       vx: p.moving ? Math.round(p.vx || 0) : 0, vy: p.moving ? Math.round(p.vy || 0) : 0,
       yaw: Number(p.yaw.toFixed(2)),
       tpSeq: p.tpSeq, role: p.role, status: p.status, hearts: p.hearts, lockTimer: Math.ceil(p.lockTimer),
@@ -2184,11 +2422,12 @@ function markHostUrgentSync() {
 function hostCheckPlayerPickups(p, prevX = p.x, prevY = p.y) {
   if (!hostRoom || !p || (hostRoom.phase !== 'prep' && hostRoom.phase !== 'playing')) return;
   if (Math.hypot(p.x - prevX, p.y - prevY) > 220) { prevX = p.x; prevY = p.y; }
+  const pz = p.z || 0;
   let pickedAny = false;
   if (p.role === 'hider' && p.status === 'alive' && !p.inMysteryRoom && !p.hasItem && !p.secretChar) {
     for (let i = hostRoom.items.length - 1; i >= 0; i--) {
       const it = hostRoom.items[i];
-      if (distPointToSegment(it.x, it.y, prevX, prevY, p.x, p.y) < 46) {
+      if (isOnSameFloorBand(pz, it.z) && distPointToSegment(it.x, it.y, prevX, prevY, p.x, p.y) < 46) {
         p.hasItem = true;
         hostRoom.items.splice(i, 1);
         hostSendTo(p.id, { type: 'toast', message: `🔦 Đã nhặt ĐÈN PIN! Chiếu làm chói Người Bắt ${BLIND_DURATION}s!`, style: 'success' });
@@ -2198,7 +2437,7 @@ function hostCheckPlayerPickups(p, prevX = p.x, prevY = p.y) {
     }
   }
   if (hostRoom.phase === 'playing' && hostRoom.luckyBlock && !p.isBot && !p.inMysteryRoom && (p.role === 'seeker' || (p.role === 'hider' && p.status === 'alive'))) {
-    if (distPointToSegment(hostRoom.luckyBlock.x, hostRoom.luckyBlock.y, prevX, prevY, p.x, p.y) < 48) {
+    if (isOnSameFloorBand(pz, hostRoom.luckyBlock.z) && distPointToSegment(hostRoom.luckyBlock.x, hostRoom.luckyBlock.y, prevX, prevY, p.x, p.y) < 48) {
       hostTriggerLuckyBlockPickup(p);
       return;
     }
@@ -2210,9 +2449,10 @@ function hostCheckTrapTriggerForHider(h, prevX = h.x, prevY = h.y) {
   if (!hostRoom || hostRoom.phase !== 'playing' || !hostRoom.traps || hostRoom.traps.length === 0) return false;
   if (!h || h.role !== 'hider' || h.status !== 'alive' || h.inMysteryRoom || h.graceTimer > 0 || (h.cloakTimer || 0) > 0 || (h.totemShieldTimer || 0) > 0) return false;
   if (Math.hypot(h.x - prevX, h.y - prevY) > 220) { prevX = h.x; prevY = h.y; }
+  const hz = h.z || 0;
   for (let ti = hostRoom.traps.length - 1; ti >= 0; ti--) {
     const tr = hostRoom.traps[ti];
-    if (distPointToSegment(tr.x, tr.y, prevX, prevY, h.x, h.y) <= SEEKER_TRAP_TRIGGER_RADIUS) {
+    if (isOnSameFloorBand(hz, tr.z) && distPointToSegment(tr.x, tr.y, prevX, prevY, h.x, h.y) <= SEEKER_TRAP_TRIGGER_RADIUS) {
       hostRoom.traps.splice(ti, 1);
       h.stunTimer = Math.max(h.stunTimer || 0, SEEKER_TRAP_STUN_SEC);
       h.stunSource = 'trap';
@@ -2240,6 +2480,8 @@ function hostCheckSeekerCatch(seeker, h, sPrevX, sPrevY, hPrevX, hPrevY, inFinal
   if (!hostRoom || hostRoom.phase !== 'playing') return false;
   if (!seeker || !h || seeker.blindTimer > 0 || seeker.stunTimer > 0) return false;
   if (h.role !== 'hider' || h.status !== 'alive' || h.inMysteryRoom || h.graceTimer > 0 || (h.cloakTimer || 0) > 0 || (h.totemShieldTimer || 0) > 0) return false;
+  const sz = seeker.z || 0, hz = h.z || 0;
+  if (!isOnSameFloorBand(sz, hz)) return false;
 
   if (Math.hypot(seeker.x - sPrevX, seeker.y - sPrevY) > 220) { sPrevX = seeker.x; sPrevY = seeker.y; }
   if (Math.hypot(h.x - hPrevX, h.y - hPrevY) > 220) { hPrevX = h.x; hPrevY = h.y; }
@@ -2248,7 +2490,7 @@ function hostCheckSeekerCatch(seeker, h, sPrevX, sPrevY, hPrevX, hPrevY, inFinal
     distPointToSegment(h.x, h.y, sPrevX, sPrevY, seeker.x, seeker.y),
     distPointToSegment(seeker.x, seeker.y, hPrevX, hPrevY, h.x, h.y)
   );
-  let caught = (dDirect < catchR && hasLineOfSight(seeker.x, seeker.y, h.x, h.y));
+  let caught = (dDirect < catchR && hasLineOfSight(seeker.x, seeker.y, h.x, h.y, sz, hz));
 
   if (!caught) {
     // 1. Explicit client viewTime lag compensation (Valorant "Favor the Actor" + strict LOS)
@@ -2258,7 +2500,7 @@ function hostCheckSeekerCatch(seeker, h, sPrevX, sPrevY, hPrevX, hPrevY, inFinal
     if (effViewTime !== null) {
       const clampedVT = Math.max(nowMs - 450, Math.min(nowMs, effViewTime));
       const histH = getPlayerPosAtTime(h, clampedVT);
-      if (Math.hypot(histH.x - h.x, histH.y - h.y) <= 220 && distPointToSegment(histH.x, histH.y, sPrevX, sPrevY, seeker.x, seeker.y) < catchR + 3 && hasLineOfSight(seeker.x, seeker.y, histH.x, histH.y)) {
+      if (isOnSameFloorBand(sz, histH.z) && Math.hypot(histH.x - h.x, histH.y - h.y) <= 220 && distPointToSegment(histH.x, histH.y, sPrevX, sPrevY, seeker.x, seeker.y) < catchR + 3 && hasLineOfSight(seeker.x, seeker.y, histH.x, histH.y, sz, histH.z)) {
         caught = true;
       }
     }
@@ -2267,7 +2509,7 @@ function hostCheckSeekerCatch(seeker, h, sPrevX, sPrevY, hPrevX, hPrevY, inFinal
       const gPing = (hostNetSession && hostNetSession.getGuestPing) ? hostNetSession.getGuestPing(seeker.id) : null;
       const rewindMs = Math.min(260, Math.max(70, (typeof gPing === 'number' ? gPing : 80) * 0.72 + 40));
       const histH = getPlayerPosAtTime(h, nowMs - rewindMs);
-      if (Math.hypot(histH.x - h.x, histH.y - h.y) <= 220 && distPointToSegment(histH.x, histH.y, sPrevX, sPrevY, seeker.x, seeker.y) < catchR && hasLineOfSight(seeker.x, seeker.y, histH.x, histH.y)) {
+      if (isOnSameFloorBand(sz, histH.z) && Math.hypot(histH.x - h.x, histH.y - h.y) <= 220 && distPointToSegment(histH.x, histH.y, sPrevX, sPrevY, seeker.x, seeker.y) < catchR && hasLineOfSight(seeker.x, seeker.y, histH.x, histH.y, sz, histH.z)) {
         caught = true;
       }
     }
@@ -2281,7 +2523,7 @@ function hostCheckSeekerCatch(seeker, h, sPrevX, sPrevY, hPrevX, hPrevY, inFinal
       }
       for (let ci = 0; ci < cands.length; ci++) {
         const histH = cands[ci];
-        if (Math.hypot(histH.x - h.x, histH.y - h.y) <= 220 && distPointToSegment(histH.x, histH.y, sPrevX, sPrevY, seeker.x, seeker.y) < catchR && hasLineOfSight(seeker.x, seeker.y, histH.x, histH.y)) {
+        if (isOnSameFloorBand(sz, histH.z) && Math.hypot(histH.x - h.x, histH.y - h.y) <= 220 && distPointToSegment(histH.x, histH.y, sPrevX, sPrevY, seeker.x, seeker.y) < catchR && hasLineOfSight(seeker.x, seeker.y, histH.x, histH.y, sz, histH.z)) {
           caught = true;
           break;
         }
@@ -2297,7 +2539,7 @@ function hostCheckSeekerCatch(seeker, h, sPrevX, sPrevY, hPrevX, hPrevY, inFinal
     h.stunTimer = 0;
     h.trapExposedTimer = 0;
     h.totemShieldTimer = tDur;
-    hostBroadcast({ type: 'totemPop', targetId: h.id, x: Math.round(h.x), y: Math.round(h.y) });
+    hostBroadcast({ type: 'totemPop', targetId: h.id, x: Math.round(h.x), y: Math.round(h.y), z: Math.round((h.z || 0) * 100) / 100 });
     hostBroadcast({
       type: 'toast',
       message: `✨ TOTEM BẤT TỬ đã kích hoạt cứu ${h.name}! Miễn sát thương, Bất tử & Tăng tốc ${tDur}s!`,
@@ -2320,7 +2562,7 @@ function hostCheckSeekerCatch(seeker, h, sPrevX, sPrevY, hPrevX, hPrevY, inFinal
     hostBroadcast({ type: 'toast', message: `💔 ${h.name} bị bắt lần ${HIDER_MAX_HEARTS} (hết tim) và CHẾT NGAY!`, style: 'danger' });
   } else {
     h.status = 'jailed'; h.lockTimer = JAIL_LOCK_SECONDS; const a = Math.random() * Math.PI * 2;
-    h.x = (CENTER_TILE + 0.5) * TILE_SIZE + Math.cos(a) * 28; h.y = (CENTER_TILE + 0.5) * TILE_SIZE + Math.sin(a) * 28; h.tpSeq++;
+    h.x = (CENTER_TILE + 0.5) * TILE_SIZE + Math.cos(a) * 28; h.y = (CENTER_TILE + 0.5) * TILE_SIZE + Math.sin(a) * 28; h.z = 0; h.tpSeq++;
     hostBroadcast({ type: 'toast', message: `⛓️ ${h.name} bị ${seeker.name} đưa vào Lồng Giam! Còn ${h.hearts}/${HIDER_MAX_HEARTS} ❤️ (Khóa cứu ${JAIL_LOCK_SECONDS}s)`, style: 'warning' });
   }
   hostCheckMatchEnd();
@@ -2414,15 +2656,33 @@ function hostAcceptGuestPos(playerId, msg) {
     const jumpDist = Math.hypot(msg.x - p.x, msg.y - p.y);
     const rCheck = PLAYER_RADIUS - 2.2;
     if (jumpDist < 780) {
-      if (!collidesWithMap(msg.x, msg.y, rCheck, physPhase, p)) {
+      // Determine safe floor index for collision: only allow floor transition if on or crossing a staircase!
+      let checkFloor = getFloorIndexFromZ(p.z || 0);
+      let stairExitFloor = null;
+      if (!p.inMysteryRoom && activeMapGridUpper && activeMapStairs && activeMapStairs.length > 0 && typeof BRMaps !== 'undefined' && typeof BRMaps.isOnStair === 'function') {
+        const wasOnStair = !!BRMaps.isOnStair(p.x, p.y, activeMapStairs);
+        const nowOnStair = !!BRMaps.isOnStair(msg.x, msg.y, activeMapStairs);
+        const midOnStair = !wasOnStair && !nowOnStair && !!BRMaps.isOnStair((p.x + msg.x) * 0.5, (p.y + msg.y) * 0.5, activeMapStairs);
+        if ((wasOnStair || midOnStair) && !nowOnStair && typeof msg.z === 'number' && isFinite(msg.z)) {
+          const candFloor = msg.z >= 0.5 ? 1 : 0;
+          if (candFloor !== checkFloor) {
+            stairExitFloor = candFloor;
+            checkFloor = candFloor;
+          }
+        }
+      }
+      if (!collidesWithMap(msg.x, msg.y, rCheck, physPhase, p, checkFloor)) {
         p.x = msg.x; p.y = msg.y; acceptedPos = true;
+        if (stairExitFloor !== null) p.z = stairExitFloor;
       } else {
         // Thử tách từng trục X/Y để trượt sát tường không bao giờ bị vứt gói vị trí
         let movedAxis = false;
-        if (!collidesWithMap(msg.x, p.y, rCheck, physPhase, p)) { p.x = msg.x; movedAxis = true; } else blockedX = true;
-        if (!collidesWithMap(p.x, msg.y, rCheck, physPhase, p)) { p.y = msg.y; movedAxis = true; } else blockedY = true;
-        if (movedAxis) acceptedPos = true;
-        else if (jumpDist > 90) {
+        if (!collidesWithMap(msg.x, p.y, rCheck, physPhase, p, checkFloor)) { p.x = msg.x; movedAxis = true; } else blockedX = true;
+        if (!collidesWithMap(p.x, msg.y, rCheck, physPhase, p, checkFloor)) { p.y = msg.y; movedAxis = true; } else blockedY = true;
+        if (movedAxis) {
+          acceptedPos = true;
+          if (stairExitFloor !== null) p.z = stairExitFloor;
+        } else if (jumpDist > 90) {
           if (nowMs - (p._lastSnapMs || 0) > 400) {
             p._lastSnapMs = nowMs;
             p.tpSeq++;
@@ -2431,6 +2691,9 @@ function hostAcceptGuestPos(playerId, msg) {
             hostFlushUrgentState();
           }
         }
+      }
+      if (acceptedPos) {
+        updatePlayerElevation(p);
       }
     } else {
       // Nếu lệch quá xa (do rớt mạng tạm) -> kéo đồng bộ về đúng vị trí Host thay vì để Guest thành bóng ma lệch vị trí mãi mãi!
@@ -2521,11 +2784,11 @@ function hostHandleRescue(playerId, msg) {
   if (!hostRoom || hostRoom.phase !== 'playing') return;
   if (msg) hostAcceptGuestPos(playerId, msg);
   const rescuer = hostRoom.players[playerId];
-  if (!rescuer || rescuer.role !== 'hider' || rescuer.status !== 'alive' || rescuer.inMysteryRoom || !isInRescueZone(rescuer.x, rescuer.y, 10)) return;
+  if (!rescuer || rescuer.role !== 'hider' || rescuer.status !== 'alive' || rescuer.inMysteryRoom || !isOnSameFloorBand(rescuer.z, 0) || !isInRescueZone(rescuer.x, rescuer.y, 10)) return;
   const rescuable = Object.values(hostRoom.players).filter(h => h.role === 'hider' && h.status === 'jailed' && h.lockTimer <= 0);
   if (rescuable.length > 0) {
     const names = rescuable.map(h => {
-      h.status = 'alive'; h.lockTimer = 0; h.graceTimer = 3.5; h.x = rescuer.x; h.y = rescuer.y; h.vx = 0; h.vy = 0; h.tpSeq++; h.posHistory = []; return h.name;
+      h.status = 'alive'; h.lockTimer = 0; h.graceTimer = 3.5; h.x = rescuer.x; h.y = rescuer.y; h.z = rescuer.z || 0; h.vx = 0; h.vy = 0; h.tpSeq++; h.posHistory = []; return h.name;
     });
     hostBroadcast({ type: 'toast', message: `🔓 ${rescuer.name} đã GIẢI CỨU ${names.join(', ')} khỏi Lồng Giam!`, style: 'success' });
     hostFlushUrgentState();
@@ -2539,7 +2802,8 @@ function hostHandleUseFlashlight(playerId, msg) {
   if (!user || user.role !== 'hider' || user.status !== 'alive' || user.inMysteryRoom || !user.hasItem) return;
 
   user.hasItem = false;
-  hostBroadcast({ type: 'flashEffect', casterId: user.id, x: user.x, y: user.y, yaw: user.yaw });
+  const uz = user.z || 0;
+  hostBroadcast({ type: 'flashEffect', casterId: user.id, x: user.x, y: user.y, z: Math.round(uz * 100) / 100, yaw: user.yaw });
 
   const nowMs = performance.now();
   const isGuestCaster = (playerId !== myId && !user.isBot);
@@ -2555,7 +2819,7 @@ function hostHandleUseFlashlight(playerId, msg) {
   const seekers = Object.values(hostRoom.players).filter(p => p.role === 'seeker');
   const hitNames = [];
   seekers.forEach(seeker => {
-    const cands = [{ x: seeker.x, y: seeker.y }];
+    const cands = [{ x: seeker.x, y: seeker.y, z: seeker.z || 0 }];
     if (isGuestCaster) {
       if (msgViewTime !== null) {
         const clampedVT = Math.max(nowMs - 450, Math.min(nowMs, msgViewTime));
@@ -2581,11 +2845,12 @@ function hostHandleUseFlashlight(playerId, msg) {
     let hit = false;
     for (let ci = 0; ci < cands.length; ci++) {
       const sp = cands[ci];
+      if (!isOnSameFloorBand(uz, sp.z)) continue;
       const dx = sp.x - user.x, dy = sp.y - user.y, dist = Math.hypot(dx, dy);
       if (dist <= FLASH_RANGE) {
         const dot = dist > 1 ? (dx * fx + dy * fy) / dist : 1;
         const reqCos = dist <= 95 ? closeCosCut : cosCut;
-        if (dot >= reqCos && hasLineOfSight(user.x, user.y, sp.x, sp.y)) {
+        if (dot >= reqCos && hasLineOfSight(user.x, user.y, sp.x, sp.y, uz, sp.z)) {
           hit = true;
           break;
         }
@@ -2614,7 +2879,8 @@ function hostHandleBlaster(playerId, msg) {
   if (!canCastRole || !p.sansActive || p.blasterCooldown > 0 || p.stunTimer > 0) return;
 
   p.blasterCooldown = BLASTER_COOLDOWN;
-  const nearWall = castRayToWall(p.x, p.y, p.yaw, 46);
+  const pz = Math.round((p.z || 0) * 100) / 100;
+  const nearWall = castRayToWall(p.x, p.y, p.yaw, 46, pz);
   const fx = -Math.sin(p.yaw), fy = -Math.cos(p.yaw);
   const spawnOffset = Math.min(32, Math.max(6, nearWall - 12));
   const bx = p.x + fx * spawnOffset;
@@ -2631,7 +2897,7 @@ function hostHandleBlaster(playerId, msg) {
   hostRoom.activeBlasters.push({
     casterId: p.id,
     casterRole: p.role,
-    x: bx, y: by, yaw: p.yaw, beamDist,
+    x: bx, y: by, z: pz, yaw: p.yaw, beamDist,
     elapsed: 0,
     chargeSec: BLASTER_CHARGE_SEC,
     beamSec: BLASTER_BEAM_SEC,
@@ -2643,6 +2909,7 @@ function hostHandleBlaster(playerId, msg) {
     type: 'blasterEffect',
     x: Math.round(bx * 10) / 10,
     y: Math.round(by * 10) / 10,
+    z: pz,
     yaw: Number(p.yaw.toFixed(3)),
     beamDist: Math.round(beamDist),
     chargeSec: BLASTER_CHARGE_SEC,
@@ -2659,6 +2926,7 @@ function hostHandleShadeSoul(playerId, msg) {
   if (!canCastRole || !p.knightActive || p.shadeCooldown > 0 || p.stunTimer > 0) return;
 
   p.shadeCooldown = SHADE_SOUL_COOLDOWN;
+  const pz = Math.round((p.z || 0) * 100) / 100;
   const fx = -Math.sin(p.yaw), fy = -Math.cos(p.yaw);
   const sx = p.x + fx * 22;
   const sy = p.y + fy * 22;
@@ -2673,7 +2941,7 @@ function hostHandleShadeSoul(playerId, msg) {
   hostRoom.activeShadeSouls.push({
     casterId: p.id,
     casterRole: p.role,
-    x: sx, y: sy, yaw: p.yaw,
+    x: sx, y: sy, z: pz, yaw: p.yaw,
     fx, fy,
     traveled: 0,
     range: SHADE_SOUL_RANGE,
@@ -2686,6 +2954,7 @@ function hostHandleShadeSoul(playerId, msg) {
     type: 'shadeSoulEffect',
     x: Math.round(sx * 10) / 10,
     y: Math.round(sy * 10) / 10,
+    z: pz,
     yaw: Number(p.yaw.toFixed(3)),
     range: SHADE_SOUL_RANGE,
     speed: SHADE_SOUL_SPEED
@@ -2771,6 +3040,7 @@ function hostHandleSeekerSkill(playerId, msg) {
       id: 'tr-' + trapUidCounter,
       x: Math.round(p.x),
       y: Math.round(p.y),
+      z: Math.round((p.z || 0) * 100) / 100,
       o: p.id,
       ownerName: p.name
     });
@@ -2805,16 +3075,16 @@ function pickEventSpawnTile(minDistTiles = 6, maxDistTiles = 15) {
     return d >= minDistTiles && d <= maxDistTiles;
   });
   const candidates = pool.length > 0 ? pool : validFloorTiles;
-  if (candidates.length === 0) return { x: (CENTER_TILE + 6.5) * TILE_SIZE, y: (CENTER_TILE + 0.5) * TILE_SIZE };
+  if (candidates.length === 0) return { x: (CENTER_TILE + 6.5) * TILE_SIZE, y: (CENTER_TILE + 0.5) * TILE_SIZE, z: 0 };
   for (let attempt = 0; attempt < 35; attempt++) {
     const cand = candidates[Math.floor(Math.random() * candidates.length)];
-    const cx = (cand.c + 0.5) * TILE_SIZE, cy = (cand.r + 0.5) * TILE_SIZE;
-    const closePl = hostRoom && Object.values(hostRoom.players).some(p => !p.inMysteryRoom && Math.hypot(p.x - cx, p.y - cy) < TILE_SIZE * 3);
-    const closeIt = hostRoom && hostRoom.items.some(it => Math.hypot(it.x - cx, it.y - cy) < TILE_SIZE * 2.5);
-    if (!closePl && !closeIt) return { x: Math.round(cx), y: Math.round(cy) };
+    const cx = (cand.c + 0.5) * TILE_SIZE, cy = (cand.r + 0.5) * TILE_SIZE, cz = cand.z || 0;
+    const closePl = hostRoom && Object.values(hostRoom.players).some(p => !p.inMysteryRoom && isOnSameFloorBand(p.z, cz) && Math.hypot(p.x - cx, p.y - cy) < TILE_SIZE * 3);
+    const closeIt = hostRoom && hostRoom.items.some(it => isOnSameFloorBand(it.z, cz) && Math.hypot(it.x - cx, it.y - cy) < TILE_SIZE * 2.5);
+    if (!closePl && !closeIt && isSpawnPosClearOfProps(cx, cy, cz, 4)) return { x: Math.round(cx), y: Math.round(cy), z: cz };
   }
   const fb = candidates[Math.floor(Math.random() * candidates.length)];
-  return { x: Math.round((fb.c + 0.5) * TILE_SIZE), y: Math.round((fb.r + 0.5) * TILE_SIZE) };
+  return { x: Math.round((fb.c + 0.5) * TILE_SIZE), y: Math.round((fb.r + 0.5) * TILE_SIZE), z: fb.z || 0 };
 }
 
 function hostEndActiveEvent() {
@@ -2842,18 +3112,18 @@ function hostSpawnRandomEvent(forcedType = null) {
   }
   const pos = pickEventSpawnTile(6, evType === 'blackout' ? 15 : 14);
   if (evType === 'blackout') {
-    hostRoom.activeEvent = { type: 'blackout', x: pos.x, y: pos.y };
+    hostRoom.activeEvent = { type: 'blackout', x: pos.x, y: pos.y, z: pos.z || 0 };
     hostSendToRole('hider', { type: 'eventSound', kind: 'blackout' });
     hostSendToRole('hider', { type: 'toast', message: '🌑 SỰ KIỆN: CÚP ĐIỆN! Tầm nhìn giảm mạnh — hãy tìm & nhấn E sửa MÁY PHÁT ĐIỆN!', style: 'danger' });
     hostSendToRole('seeker', { type: 'toast', message: '🌑 SỰ KIỆN: CÚP ĐIỆN! Tầm nhìn Người Chạy đã giảm (Người Bắt miễn nhiễm)!', style: 'info' });
   } else if (evType === 'signalLoss') {
-    hostRoom.activeEvent = { type: 'signalLoss', x: pos.x, y: pos.y };
+    hostRoom.activeEvent = { type: 'signalLoss', x: pos.x, y: pos.y, z: pos.z || 0 };
     hostSendToRole('hider', { type: 'eventSound', kind: 'signalLoss' });
     hostSendToRole('hider', { type: 'toast', message: '📡 SỰ KIỆN: MẤT TÍN HIỆU! Bản đồ đã tắt — hãy tìm & nhấn E sửa MÁY PHÁT TÍN HIỆU!', style: 'warning' });
     hostSendToRole('seeker', { type: 'toast', message: '📡 SỰ KIỆN: MẤT TÍN HIỆU! Bản đồ Người Chạy đã tắt (Người Bắt miễn nhiễm)!', style: 'info' });
   } else {
     hostRoom.activeEvent = {
-      type: 'mysteryDoor', x: pos.x, y: pos.y,
+      type: 'mysteryDoor', x: pos.x, y: pos.y, z: pos.z || 0,
       doorOpen: true, doorWaitTimer: MYSTERY_DOOR_WAIT_SEC,
       occupantId: null, roomTimer: 0
     };
@@ -2867,18 +3137,20 @@ function hostSpawnRandomEvent(forcedType = null) {
 
 function hostFindSafeReturnPos(preferred) {
   const seekers = hostRoom ? Object.values(hostRoom.players).filter(pl => pl.role === 'seeker') : [];
-  const minDistSeekers = (px, py) => seekers.length ? Math.min(...seekers.map(s => Math.hypot(s.x - px, s.y - py))) : 999;
-  if (preferred && minDistSeekers(preferred.x, preferred.y) > 135) {
-    return { x: preferred.x, y: preferred.y };
+  const minDistSeekers = (px, py, pz) => seekers.length
+    ? Math.min(...seekers.map(s => Math.hypot(s.x - px, s.y - py) + (isOnSameFloorBand(s.z, pz) ? 0 : 350)))
+    : 999;
+  if (preferred && minDistSeekers(preferred.x, preferred.y, preferred.z || 0) > 135 && isSpawnPosClearOfProps(preferred.x, preferred.y, preferred.z || 0, 2)) {
+    return { x: preferred.x, y: preferred.y, z: preferred.z || 0 };
   }
   const pool = validHiderSpawns.length > 0 ? validHiderSpawns : validFloorTiles;
-  let best = preferred || { x: (CENTER_TILE + 6.5) * TILE_SIZE, y: (CENTER_TILE + 0.5) * TILE_SIZE };
+  let best = preferred ? { x: preferred.x, y: preferred.y, z: preferred.z || 0 } : { x: (CENTER_TILE + 6.5) * TILE_SIZE, y: (CENTER_TILE + 0.5) * TILE_SIZE, z: 0 };
   let bestDist = -1;
   for (let i = 0; i < Math.min(24, pool.length); i++) {
     const t = pool[Math.floor(Math.random() * pool.length)];
-    const cx = (t.c + 0.5) * TILE_SIZE, cy = (t.r + 0.5) * TILE_SIZE;
-    const d = minDistSeekers(cx, cy);
-    if (d > bestDist) { bestDist = d; best = { x: cx, y: cy }; }
+    const cx = (t.c + 0.5) * TILE_SIZE, cy = (t.r + 0.5) * TILE_SIZE, cz = t.z || 0;
+    const d = minDistSeekers(cx, cy, cz);
+    if (d > bestDist) { bestDist = d; best = { x: cx, y: cy, z: cz }; }
   }
   return best;
 }
@@ -2890,6 +3162,7 @@ function hostExitMysteryRoom(p, outcome) {
   p.mysteryReturnPos = null;
   p.x = ret.x;
   p.y = ret.y;
+  p.z = ret.z || 0;
   p.vx = 0; p.vy = 0;
   p.tpSeq++;
   p.posHistory = [];
@@ -2968,27 +3241,28 @@ function hostHandleEventInteract(playerId, msg) {
 
   const ev = hostRoom.activeEvent;
   if (ev.type === 'blackout') {
-    if (!p.inMysteryRoom && Math.hypot(p.x - ev.x, p.y - ev.y) <= EVENT_INTERACT_DIST + 18) {
+    if (!p.inMysteryRoom && isOnSameFloorBand(p.z, ev.z) && Math.hypot(p.x - ev.x, p.y - ev.y) <= EVENT_INTERACT_DIST + 18) {
       hostBroadcast({ type: 'eventSound', kind: 'powerRestore' });
       hostBroadcast({ type: 'toast', message: `⚡ ${p.name} đã sửa xong MÁY PHÁT ĐIỆN! Ánh sáng đã trở lại bình thường!`, style: 'success' });
       hostEndActiveEvent();
     }
   } else if (ev.type === 'signalLoss') {
-    if (!p.inMysteryRoom && Math.hypot(p.x - ev.x, p.y - ev.y) <= EVENT_INTERACT_DIST + 18) {
+    if (!p.inMysteryRoom && isOnSameFloorBand(p.z, ev.z) && Math.hypot(p.x - ev.x, p.y - ev.y) <= EVENT_INTERACT_DIST + 18) {
       hostBroadcast({ type: 'eventSound', kind: 'signalRestore' });
       hostBroadcast({ type: 'toast', message: `📡 ${p.name} đã sửa xong MÁY PHÁT TÍN HIỆU! Bản đồ đã hoạt động trở lại!`, style: 'success' });
       hostEndActiveEvent();
     }
   } else if (ev.type === 'mysteryDoor') {
-    if (ev.doorOpen && !p.inMysteryRoom && !p.isBot && Math.hypot(p.x - ev.x, p.y - ev.y) <= EVENT_INTERACT_DIST + 20) {
+    if (ev.doorOpen && !p.inMysteryRoom && !p.isBot && isOnSameFloorBand(p.z, ev.z) && Math.hypot(p.x - ev.x, p.y - ev.y) <= EVENT_INTERACT_DIST + 20) {
       // Cánh cửa chỉ chứa tối đa 1 người -> biến mất ngay khi có người bước vào!
       ev.doorOpen = false;
       ev.occupantId = p.id;
       ev.roomTimer = MYSTERY_ROOM_TIME_LIMIT;
-      p.mysteryReturnPos = { x: p.x, y: p.y };
+      p.mysteryReturnPos = { x: p.x, y: p.y, z: p.z || 0 };
       p.inMysteryRoom = true;
       p.x = MYSTERY_ORIGIN_X;
       p.y = MYSTERY_START_Y;
+      p.z = 0;
       p.yaw = 0;
       p.vx = 0; p.vy = 0;
       p.tpSeq++;
@@ -3023,12 +3297,12 @@ function hostHandleUseCloak(playerId, msg) {
 
 function serializeActiveEvent(ev) {
   if (!ev) return null;
-  if (ev.type === 'blackout') return { t: 'blackout', x: ev.x, y: ev.y };
-  if (ev.type === 'signalLoss') return { t: 'signalLoss', x: ev.x, y: ev.y };
+  if (ev.type === 'blackout') return { t: 'blackout', x: ev.x, y: ev.y, z: ev.z || 0 };
+  if (ev.type === 'signalLoss') return { t: 'signalLoss', x: ev.x, y: ev.y, z: ev.z || 0 };
   if (ev.type === 'mysteryDoor') {
     return {
       t: 'mysteryDoor',
-      x: ev.x, y: ev.y,
+      x: ev.x, y: ev.y, z: ev.z || 0,
       open: !!ev.doorOpen,
       wait: Math.ceil(ev.doorWaitTimer || 0),
       occ: ev.occupantId || null,
@@ -3038,28 +3312,50 @@ function serializeActiveEvent(ev) {
   return null;
 }
 
+function followFlowField(bot, flowField) {
+  if (!flowField || flowField.length === 0) return false;
+  const r = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(bot.y / TILE_SIZE)));
+  const c = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(bot.x / TILE_SIZE)));
+  const nxt = flowField[r]?.[c];
+  if (!nxt) return false;
+  const dx = (nxt.c + 0.5) * TILE_SIZE - bot.x;
+  const dy = (nxt.r + 0.5) * TILE_SIZE - bot.y;
+  const d = Math.hypot(dx, dy) || 1;
+  bot.input = { dx: dx / d, dy: dy / d };
+  bot.yaw = Math.atan2(-bot.input.dx, -bot.input.dy);
+  return true;
+}
+
 function updateBotAI(bot, players, seekers, dt, xrayOn) {
   if (bot.stunTimer > 0) { bot.input = { dx: 0, dy: 0 }; return; }
   bot.botThink -= dt;
+  const botFloor = getFloorIndexFromZ(bot.z || 0);
   if (bot.role === 'seeker') {
     if (hostRoom.phase === 'prep') { bot.input = { dx: 0, dy: 0 }; return; }
     if (bot.blindTimer > 0) {
       if (bot.botThink <= 0) { bot.botThink = 0.6; const a = Math.random() * Math.PI * 2; bot.botDir = { dx: Math.cos(a) * 0.45, dy: Math.sin(a) * 0.45 }; }
       bot.input = { ...bot.botDir }; return;
     }
-    let target = null, bestD = Infinity;
+    let target = null, bestScore = Infinity, targetDist = Infinity;
     const botXrayOn = xrayOn || (bot.seekerXrayTimer || 0) > 0;
     const visionRange = botXrayOn ? 9999 : 400;
     players.forEach(p => {
       if (p.role === 'hider' && p.status === 'alive' && !p.inMysteryRoom && p.graceTimer <= 0 && (p.cloakTimer || 0) <= 0 && (p.totemShieldTimer || 0) <= 0 && (p.luckyInvisTimer || 0) <= 0) {
+        const sameFl = isOnSameFloorBand(bot.z, p.z);
         const d = Math.hypot(p.x - bot.x, p.y - bot.y);
-        const canSee = botXrayOn || (p.luckyExposedTimer || 0) > 0 || (p.trapExposedTimer || 0) > 0 || (d < visionRange && hasLineOfSight(bot.x, bot.y, p.x, p.y));
-        if (d < bestD && canSee) { bestD = d; target = p; }
+        const canSee = botXrayOn || (p.luckyExposedTimer || 0) > 0 || (p.trapExposedTimer || 0) > 0 || (sameFl && d < visionRange && hasLineOfSight(bot.x, bot.y, p.x, p.y, bot.z || 0, p.z || 0));
+        const score = d + (sameFl ? 0 : 280);
+        if (score < bestScore && canSee) { bestScore = score; targetDist = d; target = p; }
       }
     });
     if (target) {
-      bot.input = { dx: (target.x - bot.x) / (bestD || 1), dy: (target.y - bot.y) / (bestD || 1) };
-      if (bestD > 90 && bestD < 360) hostHandleSeekerSkill(bot.id, null);
+      const targetFloor = getFloorIndexFromZ(target.z || 0);
+      if (activeMapGridUpper && targetFloor !== botFloor) {
+        const stairFlow = (botFloor === 0) ? flowToStairLower : flowToStairUpper;
+        if (followFlowField(bot, stairFlow)) return;
+      }
+      bot.input = { dx: (target.x - bot.x) / (targetDist || 1), dy: (target.y - bot.y) / (targetDist || 1) };
+      if (isOnSameFloorBand(bot.z, target.z) && targetDist > 90 && targetDist < 360) hostHandleSeekerSkill(bot.id, null);
     }
     else if (bot.botThink <= 0) {
       bot.botThink = 1.0 + Math.random(); const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
@@ -3068,14 +3364,14 @@ function updateBotAI(bot, players, seekers, dt, xrayOn) {
     } else bot.input = { ...bot.botDir };
     if (Math.hypot(bot.input.dx, bot.input.dy) > 0.1) bot.yaw = Math.atan2(-bot.input.dx, -bot.input.dy);
   } else if (bot.status === 'alive') {
-    const visibleSeekers = (seekers || []).filter(s => (s.luckyInvisTimer || 0) <= 0 && (s.seekerInvisTimer || 0) <= 0);
+    const visibleSeekers = (seekers || []).filter(s => (s.luckyInvisTimer || 0) <= 0 && (s.seekerInvisTimer || 0) <= 0 && isOnSameFloorBand(bot.z, s.z));
     let nearestSeeker = null, nearestDist = Infinity;
     visibleSeekers.forEach(s => {
       const d = Math.hypot(s.x - bot.x, s.y - bot.y);
       if (d < nearestDist) { nearestDist = d; nearestSeeker = s; }
     });
     if (bot.hasItem && nearestSeeker && nearestSeeker.blindTimer <= 0) {
-      if (nearestDist < FLASH_RANGE * 0.8 && hasLineOfSight(bot.x, bot.y, nearestSeeker.x, nearestSeeker.y)) {
+      if (nearestDist < FLASH_RANGE * 0.8 && hasLineOfSight(bot.x, bot.y, nearestSeeker.x, nearestSeeker.y, bot.z || 0, nearestSeeker.z || 0)) {
         bot.yaw = Math.atan2(-(nearestSeeker.x - bot.x), -(nearestSeeker.y - bot.y)); hostHandleUseFlashlight(bot.id, null); return;
       }
     }
@@ -3084,13 +3380,11 @@ function updateBotAI(bot, players, seekers, dt, xrayOn) {
       bot.input = { dx: dx / d, dy: dy / d }; bot.yaw = Math.atan2(-bot.input.dx, -bot.input.dy); return;
     }
     const needRescue = players.some(p => p.role === 'hider' && p.status === 'jailed' && p.lockTimer <= 0);
-    const seekerNearCenter = visibleSeekers.some(s => Math.hypot(s.x - (CENTER_TILE + 0.5) * TILE_SIZE, s.y - (CENTER_TILE + 0.5) * TILE_SIZE) < 270);
+    const seekerNearCenter = (seekers || []).some(s => (s.luckyInvisTimer || 0) <= 0 && (s.seekerInvisTimer || 0) <= 0 && isOnSameFloorBand(s.z, 0) && Math.hypot(s.x - (CENTER_TILE + 0.5) * TILE_SIZE, s.y - (CENTER_TILE + 0.5) * TILE_SIZE) < 270);
     if (hostRoom.phase === 'playing' && needRescue && !seekerNearCenter) {
-      if (isInRescueZone(bot.x, bot.y)) { hostHandleRescue(bot.id, null); return; }
-      const r = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(bot.y / TILE_SIZE))), c = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(bot.x / TILE_SIZE)));
-      const nxt = flowToCenter[r]?.[c] || { r: CENTER_TILE, c: CENTER_TILE };
-      const dx = (nxt.c + 0.5) * TILE_SIZE - bot.x, dy = (nxt.r + 0.5) * TILE_SIZE - bot.y, d = Math.hypot(dx, dy) || 1;
-      bot.input = { dx: dx / d, dy: dy / d }; bot.yaw = Math.atan2(-bot.input.dx, -bot.input.dy); return;
+      if (botFloor === 1 && followFlowField(bot, flowToStairUpper)) return;
+      if (isOnSameFloorBand(bot.z, 0) && isInRescueZone(bot.x, bot.y)) { hostHandleRescue(bot.id, null); return; }
+      if (followFlowField(bot, flowToCenter)) return;
     }
     if (bot.botThink <= 0) {
       bot.botThink = 1.0 + Math.random() * 1.4; const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
@@ -3187,8 +3481,39 @@ function startHostGameLoop() {
       }
       if (p.isBot && (p.status === 'alive' || p.status === 'seeking')) {
         const px = p.x, py = p.y; updateBotAI(p, players, seekers, DT, pulseOn);
+        if ((p._botSlideTimer || 0) > 0) {
+          p._botSlideTimer = Math.max(0, p._botSlideTimer - DT);
+          const ilen = Math.hypot(p.input.dx, p.input.dy);
+          if (ilen > 0.1) {
+            const nx = p.input.dx / ilen, ny = p.input.dy / ilen;
+            const sign = p._botSlideSign || 1;
+            const sx = nx * 0.45 + (-ny * sign) * 0.89;
+            const sy = ny * 0.45 + (nx * sign) * 0.89;
+            const sm = Math.hypot(sx, sy) || 1;
+            p.input = { dx: sx / sm, dy: sy / sm };
+            p.yaw = Math.atan2(-p.input.dx, -p.input.dy);
+          }
+        }
         const botSpd = getPlayerMoveSpeed(p, inFinalMin); moveWithCollision(p, p.input.dx * botSpd, p.input.dy * botSpd, DT, hostRoom.phase);
         p.moving = Math.hypot(p.x - px, p.y - py) > 0.5;
+        if (!p.moving && Math.hypot(p.input.dx, p.input.dy) > 0.1 && p.stunTimer <= 0 && !(p.role === 'seeker' && hostRoom.phase === 'prep')) {
+          p._botStuckSec = (p._botStuckSec || 0) + DT;
+          if (p._botStuckSec > 0.25) {
+            p._botStuckSec = 0;
+            p.botThink = 0;
+            const len = Math.hypot(p.input.dx, p.input.dy) || 1;
+            const nx = p.input.dx / len, ny = p.input.dy / len;
+            const probe = PLAYER_RADIUS + 14;
+            const leftFree = !collidesWithMap(p.x - ny * probe, p.y + nx * probe, PLAYER_RADIUS, hostRoom.phase, p);
+            const rightFree = !collidesWithMap(p.x + ny * probe, p.y - nx * probe, PLAYER_RADIUS, hostRoom.phase, p);
+            if (leftFree && !rightFree) p._botSlideSign = 1;
+            else if (rightFree && !leftFree) p._botSlideSign = -1;
+            else p._botSlideSign = (p._botSlideSign === 1) ? -1 : 1;
+            p._botSlideTimer = 0.55;
+          }
+        } else {
+          p._botStuckSec = 0;
+        }
         if (p.moving && DT > 0.001) {
           let bvx = (p.x - px) / DT, bvy = (p.y - py) / DT;
           const bSpd = Math.hypot(bvx, bvy);
@@ -3251,16 +3576,16 @@ function startHostGameLoop() {
               ? (target.role === 'hider' && target.status === 'alive' && !target.inMysteryRoom && target.graceTimer <= 0 && (target.cloakTimer || 0) <= 0 && (target.totemShieldTimer || 0) <= 0)
               : (target.role === 'seeker');
             if (validTarget) {
-              let hit = distPointToBeam(target.x, target.y, b.x, b.y, b.yaw, b.beamDist) <= BLASTER_HIT_WIDTH + PLAYER_RADIUS;
+              let hit = isOnSameFloorBand(target.z, b.z) && distPointToBeam(target.x, target.y, b.x, b.y, b.yaw, b.beamDist) <= BLASTER_HIT_WIDTH + PLAYER_RADIUS;
               if (!hit && baseRewindMs > 0) {
                 const tp = getPlayerPosAtTime(target, nowMs - Math.min(450, baseRewindMs));
-                hit = distPointToBeam(tp.x, tp.y, b.x, b.y, b.yaw, b.beamDist) <= BLASTER_HIT_WIDTH + PLAYER_RADIUS;
+                hit = isOnSameFloorBand(tp.z, b.z) && distPointToBeam(tp.x, tp.y, b.x, b.y, b.yaw, b.beamDist) <= BLASTER_HIT_WIDTH + PLAYER_RADIUS;
               }
               if (!hit && casterIsHost && target.id !== myId && !target.isBot) {
                 const tPing = hostNetSession && hostNetSession.getGuestPing ? hostNetSession.getGuestPing(target.id) : null;
                 const tRewind = Math.min(220, Math.max(50, (typeof tPing === 'number' ? tPing : 80) * 0.55));
                 const tp = getPlayerPosAtTime(target, nowMs - tRewind);
-                hit = distPointToBeam(tp.x, tp.y, b.x, b.y, b.yaw, b.beamDist) <= BLASTER_HIT_WIDTH + PLAYER_RADIUS;
+                hit = isOnSameFloorBand(tp.z, b.z) && distPointToBeam(tp.x, tp.y, b.x, b.y, b.yaw, b.beamDist) <= BLASTER_HIT_WIDTH + PLAYER_RADIUS;
               }
               if (hit) {
                 b.hitIds.add(target.id);
@@ -3311,16 +3636,16 @@ function startHostGameLoop() {
             ? (target.role === 'hider' && target.status === 'alive' && !target.inMysteryRoom && target.graceTimer <= 0 && (target.cloakTimer || 0) <= 0 && (target.totemShieldTimer || 0) <= 0)
             : (target.role === 'seeker');
           if (validTarget) {
-            let hit = distPointToBeam(target.x, target.y, prevX, prevY, s.yaw, Math.max(1, stepDist)) <= SHADE_SOUL_HIT_RADIUS + PLAYER_RADIUS;
+            let hit = isOnSameFloorBand(target.z, s.z) && distPointToBeam(target.x, target.y, prevX, prevY, s.yaw, Math.max(1, stepDist)) <= SHADE_SOUL_HIT_RADIUS + PLAYER_RADIUS;
             if (!hit && baseRewindMs > 0) {
               const tp = getPlayerPosAtTime(target, nowMs - Math.min(450, baseRewindMs));
-              hit = distPointToBeam(tp.x, tp.y, prevX, prevY, s.yaw, Math.max(1, stepDist)) <= SHADE_SOUL_HIT_RADIUS + PLAYER_RADIUS;
+              hit = isOnSameFloorBand(tp.z, s.z) && distPointToBeam(tp.x, tp.y, prevX, prevY, s.yaw, Math.max(1, stepDist)) <= SHADE_SOUL_HIT_RADIUS + PLAYER_RADIUS;
             }
             if (!hit && casterIsHost && target.id !== myId && !target.isBot) {
               const tPing = hostNetSession && hostNetSession.getGuestPing ? hostNetSession.getGuestPing(target.id) : null;
               const tRewind = Math.min(220, Math.max(50, (typeof tPing === 'number' ? tPing : 80) * 0.55));
               const tp = getPlayerPosAtTime(target, nowMs - tRewind);
-              hit = distPointToBeam(tp.x, tp.y, prevX, prevY, s.yaw, Math.max(1, stepDist)) <= SHADE_SOUL_HIT_RADIUS + PLAYER_RADIUS;
+              hit = isOnSameFloorBand(tp.z, s.z) && distPointToBeam(tp.x, tp.y, prevX, prevY, s.yaw, Math.max(1, stepDist)) <= SHADE_SOUL_HIT_RADIUS + PLAYER_RADIUS;
             }
             if (hit) {
               s.hitIds.add(target.id);
@@ -3430,20 +3755,24 @@ function handleClientPacket(data) {
     btnDurMinus.classList.toggle('hidden', !isHost); btnDurPlus.classList.toggle('hidden', !isHost);
     waitingHostText.classList.toggle('hidden', isHost);
   } else if (data.type === 'gameStarted') {
-    gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = false; xrayActive = false; renderTraps = []; currentVisualMood = '';
+    gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = false; xrayActive = false; renderTraps = []; currentVisualMood = ''; currentVisualMoodKey = '';
     endOverlay.classList.add('hidden'); settingsOverlay.classList.add('hidden');
     camYaw = 0; camPitch = 0;
     localPlayer = {
-      x: 0, y: 0, vx: 0, vy: 0, tpSeq: -1, initialized: false,
+      x: 0, y: 0, z: 0, vx: 0, vy: 0, tpSeq: -1, initialized: false,
       moving: false, lastSentMoving: false, lastSentVx: 0, lastSentVy: 0,
       lastSentDirX: 0, lastSentDirY: 0, lastKeyMask: 0, lastEdgeSendMs: 0,
       lastCatchCheckMs: 0, stoppedAtMs: 0, wasInMysteryRoom: false,
       desyncSinceMs: 0, lastPickupCheckMs: 0, localFlashPendingUntilMs: 0
     };
     resetInterpClock();
+    const resolvedMapId = (data.mapId === 'level36') ? 'level36' : 'level0';
+    const resolvedMapSeed = (typeof data.mapSeed === 'number' && isFinite(data.mapSeed) && data.mapSeed > 0) ? (data.mapSeed >>> 0) : 1;
+    currentMapId = resolvedMapId;
+    currentMapSeed = resolvedMapSeed;
     activeMapGrid = decodeMapGrid(data.mapRows);
-    if (!isHost) computeMapNavigationData(activeMapGrid);
-    rebuildBackroomsWorld3D(activeMapGrid);
+    rebuildBackroomsWorld3D(activeMapGrid, currentMapId, currentMapSeed);
+    if (!isHost) computeMapNavigationData(activeMapGrid, activeMapGridUpper, activeMapStairs, activeMapPropColliders);
     for (const id in playerMeshes) {
       if (playerMeshes[id].mesh.userData && playerMeshes[id].mesh.userData.totemAuraGroup) disposeObject3D(playerMeshes[id].mesh.userData.totemAuraGroup);
       disposeNameTag(playerMeshes[id].nameTag); scene.remove(playerMeshes[id].mesh); delete playerMeshes[id];
@@ -3476,6 +3805,8 @@ function handleClientPacket(data) {
     hudDirty = true;
     const matchTrackIdx = (data.bgmTrack === 0 || data.bgmTrack === 1) ? data.bgmTrack : (Math.random() < 0.5 ? 0 : 1);
     showScreen(gameScreen); resize3D(); detectTouchControls(); showTemporarySwipeTip(); startGameBgm(true, matchTrackIdx);
+    const mapMeta = getMapMeta(currentMapId);
+    showToast(mapMeta.toastTitle || (currentMapId === 'level36' ? '✈️ Bản đồ: LEVEL 36 — Sân Bay Bỏ Hoang' : '🗺️ Bản đồ: LEVEL 0 — Mê Cung Đèn Vàng'), 'info');
   } else if (data.type === 'gameState') {
     gamePhase = data.phase; gameTimer = data.timer; isFinalMinute = !!data.isFinalMinute;
     xrayActive = !!data.xrayActive; xrayCountdown = data.xrayCountdown || 0;
@@ -3491,7 +3822,7 @@ function handleClientPacket(data) {
       else if (nowRx < (localPlayer.localFlashPendingUntilMs || 0)) me.hasItem = false;
     }
     if (me && (!localPlayer.initialized || me.tpSeq !== localPlayer.tpSeq)) {
-      localPlayer.x = me.x; localPlayer.y = me.y; localPlayer.vx = 0; localPlayer.vy = 0; localPlayer.tpSeq = me.tpSeq; localPlayer.initialized = true;
+      localPlayer.x = me.x; localPlayer.y = me.y; localPlayer.z = me.z || 0; localPlayer.vx = 0; localPlayer.vy = 0; localPlayer.tpSeq = me.tpSeq; localPlayer.initialized = true;
       localPlayer.desyncSinceMs = 0;
       if (me.inMysteryRoom && !localPlayer.wasInMysteryRoom) {
         // Vừa bước vào Hành Lang Phán Xét -> tự quay thẳng dọc hành lang tuyệt đẹp!
@@ -3503,17 +3834,19 @@ function handleClientPacket(data) {
       // Tự chữa lệch vị trí trên máy Guest chỉ sau khi đã dừng đủ lâu (> 2.0x ping) để không giật ngược khi vừa nhả phím
       if (!isHost && localPlayer.initialized && (gamePhase === 'prep' || gamePhase === 'playing')) {
         const drift = Math.hypot(me.x - localPlayer.x, me.y - localPlayer.y);
+        const zDrift = Math.abs((me.z || 0) - (localPlayer.z || 0));
         const estPingMs = (guestNetSession && guestNetSession.getPingMs && typeof guestNetSession.getPingMs() === 'number') ? guestNetSession.getPingMs() : 80;
         const stopWaitMs = Math.max(380, Math.min(950, estPingMs * 2.0));
         const largeSnapMs = Math.max(750, estPingMs * 3);
-        if (!localPlayer.moving && (nowRx - (localPlayer.stoppedAtMs || 0)) >= stopWaitMs && drift > 14 && drift < 180) {
+        if (!localPlayer.moving && (nowRx - (localPlayer.stoppedAtMs || 0)) >= stopWaitMs && ((drift > 14 && drift < 180) || zDrift > 0.35)) {
           localPlayer.x += (me.x - localPlayer.x) * 0.35;
           localPlayer.y += (me.y - localPlayer.y) * 0.35;
+          if (zDrift > 0.35) localPlayer.z = me.z || 0;
           localPlayer.desyncSinceMs = 0;
         } else if (drift > 240) {
           if (!localPlayer.desyncSinceMs) localPlayer.desyncSinceMs = nowRx;
           else if (nowRx - localPlayer.desyncSinceMs > largeSnapMs) {
-            localPlayer.x = me.x; localPlayer.y = me.y;
+            localPlayer.x = me.x; localPlayer.y = me.y; localPlayer.z = me.z || 0;
             localPlayer.desyncSinceMs = 0;
           }
         } else {
@@ -3523,15 +3856,16 @@ function handleClientPacket(data) {
     }
     renderPlayers.forEach(p => {
       const prev = smoothPlayers[p.id];
+      const pz = p.z || 0;
       const pktHasNonZeroVel = (typeof p.vx === 'number' && typeof p.vy === 'number' && (p.vx !== 0 || p.vy !== 0));
       if (!prev) {
         const ivx = (p.moving && pktHasNonZeroVel) ? p.vx : 0;
         const ivy = (p.moving && pktHasNonZeroVel) ? p.vy : 0;
         smoothPlayers[p.id] = {
-          x: p.x, y: p.y, yaw: p.yaw, tx: p.x, ty: p.y,
+          x: p.x, y: p.y, z: pz, yaw: p.yaw, tx: p.x, ty: p.y, tz: pz,
           vx: ivx, vy: ivy, rxMs: nowRx, lastMovedMs: nowRx,
           tpSeq: p.tpSeq, errX: 0, errY: 0, lastExtrapolating: false,
-          snapshots: [{ st: pktSt, x: p.x, y: p.y, yaw: p.yaw, vx: ivx, vy: ivy, moving: !!p.moving, tpSeq: p.tpSeq }]
+          snapshots: [{ st: pktSt, x: p.x, y: p.y, z: pz, yaw: p.yaw, vx: ivx, vy: ivy, moving: !!p.moving, tpSeq: p.tpSeq }]
         };
       } else {
         if (!prev.snapshots) prev.snapshots = [];
@@ -3543,11 +3877,11 @@ function handleClientPacket(data) {
         const tpChanged = (typeof p.tpSeq === 'number' && typeof prev.tpSeq === 'number' && p.tpSeq !== prev.tpSeq);
 
         if (tpChanged || stepDist > 220) {
-          prev.x = p.x; prev.y = p.y; prev.yaw = p.yaw;
+          prev.x = p.x; prev.y = p.y; prev.z = pz; prev.yaw = p.yaw;
           prev.vx = 0; prev.vy = 0; prev.errX = 0; prev.errY = 0;
           prev.lastExtrapolating = false;
           prev.lastMovedMs = nowRx;
-          prev.snapshots = [{ st: pktSt, x: p.x, y: p.y, yaw: p.yaw, vx: 0, vy: 0, moving: !!p.moving, tpSeq: p.tpSeq }];
+          prev.snapshots = [{ st: pktSt, x: p.x, y: p.y, z: pz, yaw: p.yaw, vx: 0, vy: 0, moving: !!p.moving, tpSeq: p.tpSeq }];
         } else {
           let svx = prev.vx || 0, svy = prev.vy || 0;
           if (pktHasNonZeroVel && p.moving) {
@@ -3578,7 +3912,7 @@ function handleClientPacket(data) {
             svx = prev.vx; svy = prev.vy;
           }
 
-          const snapObj = { st: pktSt, x: p.x, y: p.y, yaw: p.yaw, vx: svx, vy: svy, moving: !!p.moving, tpSeq: p.tpSeq };
+          const snapObj = { st: pktSt, x: p.x, y: p.y, z: pz, yaw: p.yaw, vx: svx, vy: svy, moving: !!p.moving, tpSeq: p.tpSeq };
           if (!lastSnap || pktSt > lastSnap.st) {
             prev.snapshots.push(snapObj);
             while (prev.snapshots.length > 24) prev.snapshots.shift();
@@ -3586,7 +3920,7 @@ function handleClientPacket(data) {
             prev.snapshots[prev.snapshots.length - 1] = snapObj;
           }
         }
-        prev.tx = p.x; prev.ty = p.y; prev.rxMs = nowRx; prev.tpSeq = p.tpSeq;
+        prev.tx = p.x; prev.ty = p.y; prev.tz = pz; prev.rxMs = nowRx; prev.tpSeq = p.tpSeq;
       }
     });
     // Tự phục hồi nếu gói gameStarted bị rớt trên mạng yếu lúc chủ phòng bấm Bắt Đầu
@@ -3600,7 +3934,7 @@ function handleClientPacket(data) {
     hudDirty = true;
   } else if (data.type === 'flashEffect') {
     const isMyRecentFlash = !isHost && (data.casterId === myId || (performance.now() - lastLocalFlashMs < 950 && Math.hypot(data.x - localPlayer.x, data.y - localPlayer.y) < 140));
-    if (!isMyRecentFlash) spawnFlashBeamEffect(data.x, data.y, data.yaw);
+    if (!isMyRecentFlash) spawnFlashBeamEffect(data.x, data.y, data.yaw, data.z || 0);
   }
   else if (data.type === 'blinded') {
     const meP = renderPlayers.find(p => p.id === myId);
@@ -3616,8 +3950,8 @@ function handleClientPacket(data) {
     localPlayer.moving = false;
     hudDirty = true;
   }
-  else if (data.type === 'blasterEffect') spawnGasterBlaster3D(data.x, data.y, data.yaw, data.beamDist, data.chargeSec, data.beamSec);
-  else if (data.type === 'shadeSoulEffect') spawnShadeSoul3D(data.x, data.y, data.yaw, data.range, data.speed);
+  else if (data.type === 'blasterEffect') spawnGasterBlaster3D(data.x, data.y, data.yaw, data.beamDist, data.chargeSec, data.beamSec, data.z || 0);
+  else if (data.type === 'shadeSoulEffect') spawnShadeSoul3D(data.x, data.y, data.yaw, data.range, data.speed, data.z || 0);
   else if (data.type === 'stunnedSound') playStunHitSound();
   else if (data.type === 'boostSound') playSpeedBoostSound();
   else if (data.type === 'luckySound') playLuckyBlockSound(data.mode);
@@ -3625,7 +3959,7 @@ function handleClientPacket(data) {
   else if (data.type === 'totemPop') {
     playTotemPopSound();
     if (data.targetId === myId) triggerTotemPopOverlay();
-    if (typeof data.x === 'number' && typeof data.y === 'number') spawnTotemBurst3D(data.x, data.y);
+    if (typeof data.x === 'number' && typeof data.y === 'number') spawnTotemBurst3D(data.x, data.y, data.z || 0);
   }
   else if (data.type === 'toast') showToast(data.message, data.style || 'info');
   else if (data.type === 'gameEnded') {
@@ -3771,6 +4105,7 @@ btnCreate.addEventListener('click', () => {
       if (!hostRoom || hostRoom.code !== code) {
         hostRoom = {
           code, hostId, phase: 'lobby', timer: 0, matchDuration: 180, finalMinuteAlerted: false, bgmTrack: 0,
+          mapId: 'level0', mapSeed: 1, mapGrid: null,
           items: [], luckyBlock: null, luckySpawnTimer: LUCKY_FIRST_SPAWN_SEC,
           activeEvent: null, eventTimer: EVENT_INTERVAL_SEC,
           activeBlasters: [], activeShadeSouls: [],
@@ -3832,7 +4167,15 @@ btnCreate.addEventListener('click', () => {
       else if (msg.type === 'useCloak') hostHandleUseCloak(peerId, msg);
       else if (msg.type === 'reqMap') {
         if ((hostRoom.phase === 'prep' || hostRoom.phase === 'playing') && activeMapGrid.length > 0) {
-          hostSendTo(peerId, { type: 'gameStarted', phase: hostRoom.phase, timer: Math.ceil(hostRoom.timer), mapRows: encodeMapGrid(activeMapGrid), bgmTrack: typeof hostRoom.bgmTrack === 'number' ? hostRoom.bgmTrack : 0 });
+          hostSendTo(peerId, {
+            type: 'gameStarted',
+            phase: hostRoom.phase,
+            timer: Math.ceil(hostRoom.timer),
+            mapRows: encodeMapGrid(activeMapGrid),
+            mapId: hostRoom.mapId || currentMapId || 'level0',
+            mapSeed: hostRoom.mapSeed || currentMapSeed || 1,
+            bgmTrack: typeof hostRoom.bgmTrack === 'number' ? hostRoom.bgmTrack : 0
+          });
         }
       }
     },
@@ -3873,7 +4216,7 @@ btnJoin.addEventListener('click', () => {
     name,
     skin: myCosmetics.skin,
     hat: myCosmetics.hat,
-    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 24
+    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 29
   }, {
     onProgress: (text) => {
       setMenuLoading(true, text);
@@ -3948,7 +4291,41 @@ btnStartGame.addEventListener('click', () => {
   if (isTouchDevice && !isInFullscreen()) tryEnterFullscreen(true);
 
   assignUniqueSecretsInRoom(true);
-  const newMap = generateRandomBackroomsMap(); activeMapGrid = newMap; computeMapNavigationData(newMap);
+  let chosenMapId;
+  if (hostRoom._forceMapId === 'level0' || hostRoom._forceMapId === 'level36') {
+    chosenMapId = hostRoom._forceMapId;
+    delete hostRoom._forceMapId;
+  } else {
+    chosenMapId = (typeof BRMaps !== 'undefined' && typeof BRMaps.pickRandomMapId === 'function')
+      ? BRMaps.pickRandomMapId()
+      : (Math.random() < 0.5 ? 'level0' : 'level36');
+  }
+  let chosenMapSeed;
+  if (typeof hostRoom._forceMapSeed === 'number' && isFinite(hostRoom._forceMapSeed) && hostRoom._forceMapSeed > 0) {
+    chosenMapSeed = hostRoom._forceMapSeed >>> 0;
+    delete hostRoom._forceMapSeed;
+  } else {
+    chosenMapSeed = (Math.floor(Math.random() * 0x7fffffff) + 1) >>> 0;
+  }
+  let mapData;
+  if (typeof BRMaps !== 'undefined' && typeof BRMaps.generateMapData === 'function') {
+    mapData = BRMaps.generateMapData(chosenMapId, chosenMapSeed);
+  } else {
+    const fallbackGrid = (typeof BRMaps !== 'undefined' && typeof BRMaps.generateMapGrid === 'function')
+      ? BRMaps.generateMapGrid(chosenMapId, chosenMapSeed)
+      : generateRandomBackroomsMap(chosenMapId, chosenMapSeed);
+    mapData = { mapId: chosenMapId, seed: chosenMapSeed, grid: fallbackGrid, gridUpper: null, stairs: [], rooms: [], propColliders: [] };
+  }
+  const newMap = mapData.grid;
+  hostRoom.mapId = chosenMapId;
+  hostRoom.mapSeed = chosenMapSeed;
+  hostRoom.mapGrid = newMap;
+  activeMapGrid = newMap;
+  activeMapGridUpper = mapData.gridUpper || null;
+  activeMapStairs = Array.isArray(mapData.stairs) ? mapData.stairs : [];
+  activeMapRooms = Array.isArray(mapData.rooms) ? mapData.rooms : [];
+  activeMapPropColliders = Array.isArray(mapData.propColliders) ? mapData.propColliders : [];
+  computeMapNavigationData(newMap, activeMapGridUpper, activeMapStairs, activeMapPropColliders);
   // Quy tắc số Người Bắt: > 10 người (từ 11..20 người) -> 2 Người Bắt; <= 10 người -> 1 Người Bắt
   const seekerCount = list.length >= MULTI_SEEKER_MIN_PLAYERS ? 2 : 1;
   const shuffledIdx = list.map((_, i) => i);
@@ -3968,7 +4345,7 @@ btnStartGame.addEventListener('click', () => {
     if (seekerSet.has(idx)) {
       p.role = 'seeker'; p.status = 'seeking';
       const offsetX = seekerCount > 1 ? (seekerOrder === 0 ? -34 : 34) : 0;
-      p.x = (CENTER_TILE + 0.5) * TILE_SIZE + offsetX; p.y = (CENTER_TILE + 0.5) * TILE_SIZE;
+      p.x = (CENTER_TILE + 0.5) * TILE_SIZE + offsetX; p.y = (CENTER_TILE + 0.5) * TILE_SIZE; p.z = 0;
       seekerOrder++;
       seekerNames.push(p.name);
       if (p.isBot) {
@@ -3976,7 +4353,7 @@ btnStartGame.addEventListener('click', () => {
         p.seekerSkill = botSkills[Math.floor(Math.random() * botSkills.length)];
       }
     }
-    else { p.role = 'hider'; p.status = 'alive'; const sp = spawns[sIdx % spawns.length] || { r: 1, c: 1 }; sIdx++; p.x = (sp.c + 0.5) * TILE_SIZE; p.y = (sp.r + 0.5) * TILE_SIZE; }
+    else { p.role = 'hider'; p.status = 'alive'; const sp = spawns[sIdx % spawns.length] || { r: 1, c: 1, z: 0 }; sIdx++; p.x = (sp.c + 0.5) * TILE_SIZE; p.y = (sp.r + 0.5) * TILE_SIZE; p.z = sp.z || 0; }
   });
 
   let chosenBgmTrack;
@@ -3988,7 +4365,15 @@ btnStartGame.addEventListener('click', () => {
   }
   hostRoom.bgmTrack = chosenBgmTrack;
   hostRoom.items = []; hostRoom.traps = []; hostRoom.luckyBlock = null; hostRoom.luckySpawnTimer = LUCKY_FIRST_SPAWN_SEC; hostRoom.activeEvent = null; hostRoom.eventTimer = EVENT_INTERVAL_SEC; hostRoom.activeBlasters = []; hostRoom.activeShadeSouls = []; hostRoom._urgentSync = false; hostRoom._lastUrgentFlushMs = 0; hostRoom._lastEdgePushMs = 0; hostMaintainFlashlights(); hostRoom.phase = 'prep'; hostRoom.timer = PREP_DURATION; hostRoom.finalMinuteAlerted = false;
-  hostBroadcast({ type: 'gameStarted', phase: 'prep', timer: PREP_DURATION, mapRows: encodeMapGrid(newMap), bgmTrack: hostRoom.bgmTrack });
+  hostBroadcast({
+    type: 'gameStarted',
+    phase: 'prep',
+    timer: PREP_DURATION,
+    mapRows: encodeMapGrid(newMap),
+    mapId: hostRoom.mapId,
+    mapSeed: hostRoom.mapSeed,
+    bgmTrack: hostRoom.bgmTrack
+  });
   hostBroadcast({
     type: 'toast',
     message: seekerCount > 1
@@ -4095,6 +4480,7 @@ function buildActionSnapshot() {
   return {
     x: Math.round(localPlayer.x * 10) / 10,
     y: Math.round(localPlayer.y * 10) / 10,
+    z: Math.round((localPlayer.z || 0) * 100) / 100,
     vx: localPlayer.moving ? Math.round(localPlayer.vx || 0) : 0,
     vy: localPlayer.moving ? Math.round(localPlayer.vy || 0) : 0,
     yaw: Number(camYaw.toFixed(3)),
@@ -4117,7 +4503,7 @@ function sendUseFlashlight() {
     fpFlashlight.visible = false;
     hudDirty = true;
     lastLocalFlashMs = performance.now();
-    spawnFlashBeamEffect(localPlayer.x, localPlayer.y, camYaw);
+    spawnFlashBeamEffect(localPlayer.x, localPlayer.y, camYaw, localPlayer.z || 0);
     guestNetSession.send({ type: 'useItem', ...s });
   }
 }
@@ -4138,18 +4524,18 @@ function sendUseSeekerSkill() {
   else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'seekerSkill', ...s });
 }
 function sendUseSeekerBoost() { sendUseSeekerSkill(); }
-function getAvailableEventAction(me, curX, curY) {
+function getAvailableEventAction(me, curX, curY, curZ = 0) {
   if (!me || gamePhase !== 'playing' || !renderActiveEvent) return null;
   if (me.role !== 'hider' || me.status !== 'alive' || (me.stunTimer || 0) > 0) return null;
   const ev = renderActiveEvent;
-  if (ev.t === 'blackout' && !me.inMysteryRoom && Math.hypot(curX - ev.x, curY - ev.y) <= EVENT_INTERACT_DIST) {
+  if (ev.t === 'blackout' && !me.inMysteryRoom && isOnSameFloorBand(curZ, ev.z) && Math.hypot(curX - ev.x, curY - ev.y) <= EVENT_INTERACT_DIST) {
     return { kind: 'blackout', pcText: '⚡ Nhấn E / SPACE để SỬA MÁY PHÁT ĐIỆN!', mobHtml: '⚡<br>SỬA ĐIỆN', cls: '' };
   }
-  if (ev.t === 'signalLoss' && !me.inMysteryRoom && Math.hypot(curX - ev.x, curY - ev.y) <= EVENT_INTERACT_DIST) {
+  if (ev.t === 'signalLoss' && !me.inMysteryRoom && isOnSameFloorBand(curZ, ev.z) && Math.hypot(curX - ev.x, curY - ev.y) <= EVENT_INTERACT_DIST) {
     return { kind: 'signalLoss', pcText: '📡 Nhấn E / SPACE để SỬA MÁY PHÁT TÍN HIỆU!', mobHtml: '📡<br>SỬA SÓNG', cls: 'signal-mode' };
   }
   if (ev.t === 'mysteryDoor') {
-    if (ev.open && !me.inMysteryRoom && Math.hypot(curX - ev.x, curY - ev.y) <= EVENT_INTERACT_DIST + 4) {
+    if (ev.open && !me.inMysteryRoom && isOnSameFloorBand(curZ, ev.z) && Math.hypot(curX - ev.x, curY - ev.y) <= EVENT_INTERACT_DIST + 4) {
       return { kind: 'enterDoor', pcText: '🚪 Nhấn E / SPACE để BƯỚC VÀO CÁNH CỬA BÍ ẨN!', mobHtml: '🚪<br>VÀO CỬA', cls: 'door-mode' };
     }
     if (!ev.open && ev.occ === myId && me.inMysteryRoom && Math.hypot(curX - MYSTERY_ORIGIN_X, curY - MYSTERY_END_Y) <= EVENT_INTERACT_DIST + 12) {
@@ -4205,7 +4591,8 @@ window.addEventListener('keydown', (e) => {
     } else if (me) {
       const cx = localPlayer.initialized ? localPlayer.x : me.x;
       const cy = localPlayer.initialized ? localPlayer.y : me.y;
-      if (getAvailableEventAction(me, cx, cy)) sendEventInteract();
+      const cz = localPlayer.initialized ? (localPlayer.z || 0) : (me.z || 0);
+      if (getAvailableEventAction(me, cx, cy, cz)) sendEventInteract();
       else sendRescue();
     }
   }
@@ -4462,12 +4849,13 @@ function updateHUD() {
   if (skHasBtn) setElHtml(btnMobileBoost, skMobHtml);
 
   const curX = localPlayer.initialized ? localPlayer.x : me.x, curY = localPlayer.initialized ? localPlayer.y : me.y;
+  const curZ = localPlayer.initialized ? (localPlayer.z || 0) : (me.z || 0);
   const inMystery = !!(me.role === 'hider' && me.inMysteryRoom);
-  const evAction = getAvailableEventAction(me, curX, curY);
+  const evAction = getAvailableEventAction(me, curX, curY, curZ);
   setElClass(btnMobileRescue, 'hidden', !isAliveHider || inMystery);
   setElClass(btnMobileFlash, 'hidden', !(showFlashlightHud && me.hasItem && !inMystery));
   const hasRescuable = renderPlayers.some(p => p.role === 'hider' && p.status === 'jailed' && p.lockTimer <= 0);
-  const canRescue = (gamePhase === 'playing' && isAliveHider && !inMystery && !isStunned && isInRescueZone(curX, curY) && hasRescuable);
+  const canRescue = (gamePhase === 'playing' && isAliveHider && !inMystery && !isStunned && isOnSameFloorBand(curZ, 0) && isInRescueZone(curX, curY) && hasRescuable);
   setElClass(btnMobileRescue, 'ready', canRescue);
   setElClass(rescuePrompt, 'hidden', !(canRescue && !evAction && !isTouchDevice));
   setElClass(flashPrompt, 'hidden', !(showFlashlightHud && me.hasItem && !inMystery && !isTouchDevice));
@@ -4610,12 +4998,14 @@ function drawMinimap(mePos, meObj) {
   const isSignalOff = !!(renderActiveEvent && renderActiveEvent.t === 'signalLoss' && gamePhase === 'playing' && meObj && meObj.role === 'hider' && meObj.status !== 'eliminated' && !meObj.inMysteryRoom);
   setElClass(minimapOffline, 'hidden', !isSignalOff);
   if (isSignalOff) {
+    if (minimapFloorPill) setElClass(minimapFloorPill, 'hidden', true);
     mctx.clearRect(0, 0, w, h);
     return;
   }
 
   // Nếu đang ở trong Hành Lang Phán Xét (Undertale Judgement Hall) -> vẽ sơ đồ hành lang vàng thu nhỏ
   if (meObj && meObj.role === 'hider' && meObj.inMysteryRoom) {
+    if (minimapFloorPill) setElClass(minimapFloorPill, 'hidden', true);
     mctx.clearRect(0, 0, w, h);
     mctx.save();
     mctx.beginPath(); mctx.arc(cx, cy, cx - 1, 0, Math.PI * 2); mctx.clip();
@@ -4635,6 +5025,17 @@ function drawMinimap(mePos, meObj) {
     return;
   }
 
+  const hasMultiFloor = !!(currentMapId === 'level36' && activeMapGridUpper && activeMapGridUpper.length === activeMapGrid.length);
+  const myZ = Number(mePos.z) || 0;
+  const myFloor = (hasMultiFloor && myZ >= 0.5) ? 1 : 0;
+  if (minimapFloorPill) {
+    setElClass(minimapFloorPill, 'hidden', !hasMultiFloor);
+    if (hasMultiFloor) {
+      setElText(minimapFloorPill, myFloor === 1 ? 'TẦNG 2' : 'TẦNG 1');
+      setElClass(minimapFloorPill, 'floor-2', myFloor === 1);
+    }
+  }
+
   const N = activeMapGrid.length;
   const cell = minimapBaseCanvas.width / N;
   const px = (mePos.x / TILE_SIZE) * cell;
@@ -4649,7 +5050,8 @@ function drawMinimap(mePos, meObj) {
   mctx.arc(cx, cy, cx - 1, 0, Math.PI * 2);
   mctx.clip();
 
-  mctx.fillStyle = '#121007';
+  const mmBg = (currentMapId === 'level36') ? (myFloor === 1 ? '#0e1a28' : '#0d1520') : '#121007';
+  mctx.fillStyle = mmBg;
   mctx.fillRect(0, 0, w, h);
 
   mctx.translate(cx, cy);
@@ -4657,9 +5059,75 @@ function drawMinimap(mePos, meObj) {
   mctx.scale(scale, scale);
   mctx.translate(-px, -py);
 
-  mctx.drawImage(minimapBaseCanvas, 0, 0);
+  mctx.drawImage(myFloor === 1 ? minimapBaseCanvasUpper : minimapBaseCanvas, 0, 0);
 
-  if (gamePhase === 'prep') {
+  // Draw crisp glowing staircase beacons on Level 36 so players can always locate stairs
+  if (hasMultiFloor && activeMapStairs && activeMapStairs.length > 0) {
+    const pulse = 0.72 + 0.28 * Math.sin(performance.now() * 0.005);
+    for (let si = 0; si < activeMapStairs.length; si++) {
+      const st = activeMapStairs[si];
+      const scx = ((st.minC + st.maxC + 1) * 0.5) * cell;
+      const scy = ((st.minR + st.maxR + 1) * 0.5) * cell;
+      mctx.save();
+      mctx.translate(scx, scy);
+      mctx.rotate(-camYaw);
+      mctx.fillStyle = `rgba(251, 191, 36, ${pulse.toFixed(2)})`;
+      mctx.strokeStyle = '#0f172a';
+      mctx.lineWidth = Math.max(0.35, cell * 0.14);
+      const rTri = cell * 0.48;
+      mctx.beginPath();
+      if (myFloor === 0) {
+        // Up arrow ▲ (go up to Floor 2)
+        mctx.moveTo(0, -rTri);
+        mctx.lineTo(rTri * 0.85, rTri * 0.65);
+        mctx.lineTo(-rTri * 0.85, rTri * 0.65);
+      } else {
+        // Down arrow ▼ (go down to Floor 1)
+        mctx.moveTo(0, rTri);
+        mctx.lineTo(rTri * 0.85, -rTri * 0.65);
+        mctx.lineTo(-rTri * 0.85, -rTri * 0.65);
+      }
+      mctx.closePath();
+      mctx.fill();
+      mctx.stroke();
+      mctx.restore();
+    }
+  }
+
+  // Helper to draw small upright ▲/▼ hint next to markers located on the OTHER floor
+  const getFloorHint = (objZ) => {
+    if (!hasMultiFloor) return 0;
+    const oz = Number(objZ) || 0;
+    if (Math.abs(oz - myZ) < 0.45) return 0;
+    return oz > myZ ? 1 : -1;
+  };
+  const drawFloorHintWorld = (mx, my, hint, color = '#fef08a') => {
+    if (!hint) return;
+    mctx.save();
+    mctx.translate(mx, my);
+    mctx.rotate(-camYaw);
+    const rr = cell * 0.36;
+    const oy = hint > 0 ? -cell * 0.78 : cell * 0.78;
+    mctx.fillStyle = color;
+    mctx.strokeStyle = '#0b1018';
+    mctx.lineWidth = Math.max(0.3, cell * 0.12);
+    mctx.beginPath();
+    if (hint > 0) {
+      mctx.moveTo(0, oy - rr);
+      mctx.lineTo(rr * 0.9, oy + rr * 0.6);
+      mctx.lineTo(-rr * 0.9, oy + rr * 0.6);
+    } else {
+      mctx.moveTo(0, oy + rr);
+      mctx.lineTo(rr * 0.9, oy - rr * 0.6);
+      mctx.lineTo(-rr * 0.9, oy - rr * 0.6);
+    }
+    mctx.closePath();
+    mctx.fill();
+    mctx.stroke();
+    mctx.restore();
+  };
+
+  if (gamePhase === 'prep' && myFloor === 0) {
     mctx.fillStyle = '#ff4757';
     for (let r = CENTER_TILE - 2; r <= CENTER_TILE + 2; r++) {
       for (let c = CENTER_TILE - 2; c <= CENTER_TILE + 2; c++) {
@@ -4669,11 +5137,17 @@ function drawMinimap(mePos, meObj) {
   }
 
   if (meObj && meObj.role === 'hider' && meObj.status === 'alive' && !meObj.secretChar) {
-    mctx.fillStyle = '#fde047';
     renderItems.forEach(it => {
+      const fh = getFloorHint(it.z);
+      const ix = (it.x / TILE_SIZE) * cell, iy = (it.y / TILE_SIZE) * cell;
+      mctx.save();
+      if (fh) mctx.globalAlpha = 0.42;
+      mctx.fillStyle = '#fde047';
       mctx.beginPath();
-      mctx.arc((it.x / TILE_SIZE) * cell, (it.y / TILE_SIZE) * cell, cell * 0.42, 0, Math.PI * 2);
+      mctx.arc(ix, iy, cell * (fh ? 0.34 : 0.42), 0, Math.PI * 2);
       mctx.fill();
+      mctx.restore();
+      if (fh) drawFloorHintWorld(ix, iy, fh, '#fde047');
     });
   }
 
@@ -4695,11 +5169,14 @@ function drawMinimap(mePos, meObj) {
 
   // Chấm Lucky Block trên bản đồ cho CẢ 2 BÊN đều thấy
   if (renderLuckyBlock && gamePhase === 'playing') {
+    const fh = getFloorHint(renderLuckyBlock.z);
     const lx = (renderLuckyBlock.x / TILE_SIZE) * cell;
     const ly = (renderLuckyBlock.y / TILE_SIZE) * cell;
     const proj = projectToRadar(renderLuckyBlock.x, renderLuckyBlock.y);
     if (proj.dist <= maxRadarPx - 3) {
-      const sz = cell * 1.15;
+      const sz = cell * (fh ? 0.95 : 1.15);
+      mctx.save();
+      if (fh) mctx.globalAlpha = 0.48;
       mctx.fillStyle = '#ff8c00';
       mctx.fillRect(lx - sz / 2, ly - sz / 2, sz, sz);
       mctx.strokeStyle = '#fef08a';
@@ -4709,8 +5186,10 @@ function drawMinimap(mePos, meObj) {
       mctx.beginPath();
       mctx.arc(lx, ly, cell * 0.24, 0, Math.PI * 2);
       mctx.fill();
+      mctx.restore();
+      if (fh) drawFloorHintWorld(lx, ly, fh, '#fef08a');
     } else {
-      edgeMarkers.push({ rx: proj.rx, ry: proj.ry, dist: proj.dist, color: '#ff9500', stroke: '#fef08a', shape: 'square' });
+      edgeMarkers.push({ rx: proj.rx, ry: proj.ry, dist: proj.dist, color: '#ff9500', stroke: '#fef08a', shape: 'square', floorHint: fh });
     }
   }
 
@@ -4720,15 +5199,20 @@ function drawMinimap(mePos, meObj) {
     if (renderActiveEvent.t === 'blackout') { evColor = '#f59e0b'; evStroke = '#fef08a'; }
     else if (renderActiveEvent.t === 'mysteryDoor' && renderActiveEvent.open) { evColor = '#a855f7'; evStroke = '#fde047'; }
     if (evColor) {
+      const fh = getFloorHint(renderActiveEvent.z);
       const exM = (renderActiveEvent.x / TILE_SIZE) * cell;
       const eyM = (renderActiveEvent.y / TILE_SIZE) * cell;
       const proj = projectToRadar(renderActiveEvent.x, renderActiveEvent.y);
       if (proj.dist <= maxRadarPx - 3) {
+        mctx.save();
+        if (fh) mctx.globalAlpha = 0.48;
         mctx.fillStyle = evColor;
         mctx.beginPath(); mctx.arc(exM, eyM, cell * 0.72, 0, Math.PI * 2); mctx.fill();
         mctx.strokeStyle = evStroke; mctx.lineWidth = Math.max(0.6, cell * 0.18); mctx.stroke();
+        mctx.restore();
+        if (fh) drawFloorHintWorld(exM, eyM, fh, evStroke);
       } else {
-        edgeMarkers.push({ rx: proj.rx, ry: proj.ry, dist: proj.dist, color: evColor, stroke: evStroke, shape: 'circle' });
+        edgeMarkers.push({ rx: proj.rx, ry: proj.ry, dist: proj.dist, color: evColor, stroke: evStroke, shape: 'circle', floorHint: fh });
       }
     }
   }
@@ -4736,9 +5220,12 @@ function drawMinimap(mePos, meObj) {
   // Bẫy tàng hình trên bản đồ (CHỈ Người Bắt mới thấy bẫy!)
   if (meObj && meObj.role === 'seeker' && gamePhase === 'playing' && renderTraps.length > 0) {
     renderTraps.forEach(tr => {
+      const fh = getFloorHint(tr.z);
       const tx = (tr.x / TILE_SIZE) * cell;
       const ty = (tr.y / TILE_SIZE) * cell;
-      const sz = cell * 0.52;
+      const sz = cell * (fh ? 0.42 : 0.52);
+      mctx.save();
+      if (fh) mctx.globalAlpha = 0.42;
       mctx.fillStyle = '#f43f5e';
       mctx.strokeStyle = '#ffe4e6';
       mctx.lineWidth = Math.max(0.5, cell * 0.14);
@@ -4750,6 +5237,8 @@ function drawMinimap(mePos, meObj) {
       mctx.closePath();
       mctx.fill();
       mctx.stroke();
+      mctx.restore();
+      if (fh) drawFloorHintWorld(tx, ty, fh, '#fda4af');
     });
   }
 
@@ -4760,10 +5249,14 @@ function drawMinimap(mePos, meObj) {
     if (pInvis) return; // Tàng hình ẩn hoàn toàn khỏi bản đồ
 
     const sp = smoothPlayers[p.id] || p;
+    const pz = typeof sp.z === 'number' ? sp.z : (p.z || 0);
+    const fh = getFloorHint(pz);
     const sx = (sp.x / TILE_SIZE) * cell;
     const sy = (sp.y / TILE_SIZE) * cell;
 
     if (isFellowSeeker) {
+      mctx.save();
+      if (fh) mctx.globalAlpha = 0.45;
       mctx.fillStyle = '#fb7185';
       mctx.strokeStyle = '#ffffff';
       mctx.lineWidth = Math.max(0.5, cell * 0.15);
@@ -4771,13 +5264,19 @@ function drawMinimap(mePos, meObj) {
       mctx.arc(sx, sy, cell * 0.56, 0, Math.PI * 2);
       mctx.fill();
       mctx.stroke();
+      mctx.restore();
+      if (fh) drawFloorHintWorld(sx, sy, fh, '#fb7185');
     }
 
     if (p.status === 'jailed') {
+      mctx.save();
+      if (fh) mctx.globalAlpha = 0.45;
       mctx.fillStyle = p.lockTimer > 0 ? '#ff9f1c' : '#4ade80';
       mctx.beginPath();
       mctx.arc(sx, sy, cell * 0.45, 0, Math.PI * 2);
       mctx.fill();
+      mctx.restore();
+      if (fh) drawFloorHintWorld(sx, sy, fh, p.lockTimer > 0 ? '#ff9f1c' : '#4ade80');
     }
 
     const isTrapExposed = ((p.trapExposed || 0) > 0 && p.role === 'hider' && p.status === 'alive');
@@ -4792,6 +5291,8 @@ function drawMinimap(mePos, meObj) {
       const dotCol = isTrapExposed ? '#ff2a48' : (isExposed ? '#ffb703' : (isOppVision && p.role === 'seeker' ? '#38bdf8' : '#ff2a3c'));
       const proj = projectToRadar(sp.x, sp.y);
       if (proj.dist <= maxRadarPx - 2) {
+        mctx.save();
+        if (fh) mctx.globalAlpha = 0.48;
         mctx.fillStyle = dotCol;
         mctx.beginPath();
         mctx.arc(sx, sy, cell * 0.56, 0, Math.PI * 2);
@@ -4801,8 +5302,10 @@ function drawMinimap(mePos, meObj) {
           mctx.lineWidth = Math.max(0.45, cell * 0.14);
           mctx.stroke();
         }
+        mctx.restore();
+        if (fh) drawFloorHintWorld(sx, sy, fh, dotCol);
       } else if (isExposed || isOppVision || seekerSkillXray) {
-        edgeMarkers.push({ rx: proj.rx, ry: proj.ry, dist: proj.dist, color: dotCol, stroke: '#ffffff', shape: 'circle' });
+        edgeMarkers.push({ rx: proj.rx, ry: proj.ry, dist: proj.dist, color: dotCol, stroke: '#ffffff', shape: 'circle', floorHint: fh });
       }
     }
   });
@@ -4815,6 +5318,7 @@ function drawMinimap(mePos, meObj) {
     const ex = cx + (mk.rx / (mk.dist || 1)) * rEdge;
     const ey = cy + (mk.ry / (mk.dist || 1)) * rEdge;
     mctx.save();
+    if (mk.floorHint) mctx.globalAlpha = 0.72;
     mctx.fillStyle = mk.color;
     mctx.strokeStyle = mk.stroke;
     mctx.lineWidth = 1.6;
@@ -4824,6 +5328,26 @@ function drawMinimap(mePos, meObj) {
     } else {
       mctx.beginPath();
       mctx.arc(ex, ey, 4.5, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.stroke();
+    }
+    if (mk.floorHint) {
+      mctx.globalAlpha = 1;
+      mctx.fillStyle = '#fef08a';
+      mctx.strokeStyle = '#0b1018';
+      mctx.lineWidth = 1;
+      const oy = mk.floorHint > 0 ? -7 : 7;
+      mctx.beginPath();
+      if (mk.floorHint > 0) {
+        mctx.moveTo(ex, ey + oy - 3);
+        mctx.lineTo(ex + 3, ey + oy + 2);
+        mctx.lineTo(ex - 3, ey + oy + 2);
+      } else {
+        mctx.moveTo(ex, ey + oy + 3);
+        mctx.lineTo(ex + 3, ey + oy - 2);
+        mctx.lineTo(ex - 3, ey + oy - 2);
+      }
+      mctx.closePath();
       mctx.fill();
       mctx.stroke();
     }
@@ -4866,6 +5390,54 @@ const activeItemIds = new Set();
 const activePlayerIds = new Set();
 const activeTrapIds = new Set();
 
+function applyVisualMood(targetMood, mapId) {
+  const meta = getMapMeta(mapId);
+  if (targetMood === 'mystery') {
+    scene.background.setHex(0x8c390a);
+    scene.fog.color.setHex(0xa84b10);
+    scene.fog.density = 0.014;
+    ambientLight.color.setHex(0xffd885);
+    ambientLight.intensity = 0.56;
+    hemiLight.color.setHex(0xffe9a8);
+    hemiLight.groundColor.setHex(0x6b2808);
+    hemiLight.intensity = 0.46;
+    playerFlashLight.color.setHex(0xffdf8e);
+    playerFlashLight.intensity = 0;
+    playerFlashLight.distance = 22;
+  } else if (targetMood === 'blackout') {
+    const isAirport = (meta.id === 'level36');
+    scene.background.setHex(meta.blackoutBgHex != null ? meta.blackoutBgHex : 0x070603);
+    scene.fog.color.setHex(meta.blackoutFogHex != null ? meta.blackoutFogHex : 0x070603);
+    scene.fog.density = meta.blackoutFogDensity != null ? meta.blackoutFogDensity : 0.155;
+    ambientLight.color.setHex(isAirport ? 0x1c2636 : 0x322b1a);
+    ambientLight.intensity = 0.24;
+    hemiLight.color.setHex(isAirport ? 0x223044 : 0x3a321e);
+    hemiLight.groundColor.setHex(isAirport ? 0x080c12 : 0x0e0c06);
+    hemiLight.intensity = 0.17;
+    playerFlashLight.color.setHex(isAirport ? 0xcfdff5 : 0xf5df9c);
+    playerFlashLight.intensity = 0.32;
+    playerFlashLight.distance = 7.5;
+    centerLight.distance = isAirport ? 18 : 24;
+    centerLight.intensity = 0.22;
+  } else {
+    const isAirport = (meta.id === 'level36');
+    scene.background.setHex(meta.bgHex != null ? meta.bgHex : 0x1b1809);
+    scene.fog.color.setHex(meta.fogHex != null ? meta.fogHex : 0x1b1809);
+    scene.fog.density = meta.normalFogDensity != null ? meta.normalFogDensity : 0.038;
+    ambientLight.color.setHex(meta.ambientColor != null ? meta.ambientColor : 0xfff1c2);
+    ambientLight.intensity = meta.ambientIntensity != null ? meta.ambientIntensity : 0.72;
+    hemiLight.color.setHex(meta.hemiSky != null ? meta.hemiSky : 0xfff6d1);
+    hemiLight.groundColor.setHex(meta.hemiGround != null ? meta.hemiGround : 0x4d431b);
+    hemiLight.intensity = meta.hemiIntensity != null ? meta.hemiIntensity : 0.45;
+    playerFlashLight.color.setHex(isAirport ? 0xe0f2fe : 0xfff2c6);
+    playerFlashLight.intensity = 0;
+    playerFlashLight.distance = 18;
+    centerLight.color.setHex(meta.centerLightColor != null ? meta.centerLightColor : 0xffdf6b);
+    centerLight.distance = isAirport ? 18 : 24;
+    centerLight.intensity = meta.centerLightIntensity != null ? meta.centerLightIntensity : 1.4;
+  }
+}
+
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000)); lastFrameTime = now;
@@ -4901,55 +5473,20 @@ function animate(now) {
   const meObj = renderPlayers.find(p => p.id === myId);
   const meInMystery = !!(meObj && meObj.role === 'hider' && meObj.inMysteryRoom && gamePhase === 'playing');
   const meBlackout = !!(renderActiveEvent && renderActiveEvent.t === 'blackout' && gamePhase === 'playing' && meObj && meObj.role === 'hider' && meObj.status !== 'eliminated' && !meInMystery);
+  const curViewerZ = localPlayer.initialized ? (localPlayer.z || 0) : (meObj ? (meObj.z || 0) : 0);
 
-  // Chuyển đổi không khí 3D: Bình thường / Cúp điện (chỉ Người Chạy bị tối) / Hành Lang Phán Xét (Vàng hoàng hôn Undertale)
+  // Chuyển đổi không khí 3D theo từng bản đồ: Bình thường / Cúp điện (chỉ Người Chạy bị tối) / Hành Lang Phán Xét
   const targetMood = meInMystery ? 'mystery' : (meBlackout ? 'blackout' : 'normal');
-  if (currentVisualMood !== targetMood) {
+  const moodKey = `${targetMood}:${currentMapId}`;
+  if (currentVisualMoodKey !== moodKey) {
+    currentVisualMoodKey = moodKey;
     currentVisualMood = targetMood;
-    if (targetMood === 'mystery') {
-      scene.background.setHex(0x8c390a);
-      scene.fog.color.setHex(0xa84b10);
-      scene.fog.density = 0.014;
-      ambientLight.color.setHex(0xffd885);
-      ambientLight.intensity = 0.56;
-      hemiLight.color.setHex(0xffe9a8);
-      hemiLight.groundColor.setHex(0x6b2808);
-      hemiLight.intensity = 0.46;
-      playerFlashLight.color.setHex(0xffdf8e);
-      playerFlashLight.intensity = 0.34;
-      playerFlashLight.distance = 22;
-      if (lampInstMat) lampInstMat.color.setHex(0xfffce0);
-    } else if (targetMood === 'blackout') {
-      scene.background.setHex(0x070603);
-      scene.fog.color.setHex(0x070603);
-      scene.fog.density = 0.155;
-      ambientLight.color.setHex(0x322b1a);
-      ambientLight.intensity = 0.20;
-      hemiLight.color.setHex(0x3a321e);
-      hemiLight.groundColor.setHex(0x0e0c06);
-      hemiLight.intensity = 0.14;
-      playerFlashLight.color.setHex(0xffeca8);
-      playerFlashLight.intensity = 0.78;
-      playerFlashLight.distance = 8.6;
-      if (lampInstMat) lampInstMat.color.setHex(0x342d1a);
-    } else {
-      scene.background.setHex(0x1b1809);
-      scene.fog.color.setHex(0x1b1809);
-      scene.fog.density = 0.038;
-      ambientLight.color.setHex(0xfff1c2);
-      ambientLight.intensity = 0.72;
-      hemiLight.color.setHex(0xfff6d1);
-      hemiLight.groundColor.setHex(0x4d431b);
-      hemiLight.intensity = 0.45;
-      playerFlashLight.color.setHex(0xfff2c6);
-      playerFlashLight.intensity = 0.75;
-      playerFlashLight.distance = 18;
-      if (lampInstMat) lampInstMat.color.setHex(0xfffce0);
-    }
+    applyVisualMood(targetMood, currentMapId);
   }
   if (targetMood === 'normal') {
-    if (Math.random() < 0.025) ambientLight.intensity = 0.52 + Math.random() * 0.14;
-    else ambientLight.intensity += (0.72 - ambientLight.intensity) * 0.18;
+    const baseAmb = getMapMeta(currentMapId).ambientIntensity || 0.72;
+    if (Math.random() < 0.025) ambientLight.intensity = baseAmb * (0.76 + Math.random() * 0.18);
+    else ambientLight.intensity += (baseAmb - ambientLight.intensity) * 0.18;
   } else if (targetMood === 'mystery' && judgementHallGroup) {
     // Hoạt ảnh bụi vàng lững lờ, tia nắng thở nhẹ & cửa Phán Xét rực sáng trong Hành Lang Undertale
     const jud = judgementHallGroup.userData;
@@ -4975,25 +5512,33 @@ function animate(now) {
     eventAccentLight.intensity = 1.15 + Math.sin(t * 3.6) * 0.22;
   }
 
+  if (!meInMystery && worldGroup && typeof BRMaps !== 'undefined' && typeof BRMaps.updateMapVisuals === 'function') {
+    lastMapVisualDebug = BRMaps.updateMapVisuals(dt, t, meBlackout);
+  }
+
   // Hiển thị & hoạt ảnh vật thể 3D của Sự Kiện Ngẫu Nhiên trong mê cung Backrooms
   const showGen = !!(renderActiveEvent && renderActiveEvent.t === 'blackout' && gamePhase === 'playing');
   const showSig = !!(renderActiveEvent && renderActiveEvent.t === 'signalLoss' && gamePhase === 'playing');
   const showDoor = !!(renderActiveEvent && renderActiveEvent.t === 'mysteryDoor' && renderActiveEvent.open && gamePhase === 'playing');
 
+  const evFloorY = renderActiveEvent ? getFloorHeight3D(renderActiveEvent.z || 0, currentMapId) : 0;
+  const evFloorScale = renderActiveEvent ? getSameFloorLightScale(renderActiveEvent.z || 0, curViewerZ) : 0;
+  let eventLightActive = meInMystery;
   if (showGen) {
     if (!powerGeneratorMesh) { powerGeneratorMesh = createPowerGeneratorMesh(); scene.add(powerGeneratorMesh); }
     powerGeneratorMesh.visible = true;
     const gx = renderActiveEvent.x * WORLD_SCALE, gz = renderActiveEvent.y * WORLD_SCALE;
-    powerGeneratorMesh.position.set(gx, 0, gz);
+    powerGeneratorMesh.position.set(gx, evFloorY, gz);
     const pulse = 0.5 + 0.5 * Math.sin(t * 7.5);
     powerGeneratorMesh.userData.beaconMat.color.setHex(pulse > 0.5 ? 0xff3b30 : 0xfacc15);
     powerGeneratorMesh.userData.beaconHalo.scale.setScalar(0.85 + pulse * 0.45);
     powerGeneratorMesh.userData.floorRing.scale.set(1 + pulse * 0.12, 1 + pulse * 0.12, 1);
-    if (!meInMystery) {
+    if (!meInMystery && evFloorScale > 0) {
       eventAccentLight.color.setHex(0xf59e0b);
       eventAccentLight.distance = 16;
-      eventAccentLight.position.set(gx, 1.9, gz);
-      eventAccentLight.intensity = 1.8 + pulse * 1.1;
+      eventAccentLight.position.set(gx, evFloorY + 1.9, gz);
+      eventAccentLight.intensity = (1.8 + pulse * 1.1) * evFloorScale;
+      eventLightActive = true;
     }
   } else if (powerGeneratorMesh) powerGeneratorMesh.visible = false;
 
@@ -5001,18 +5546,19 @@ function animate(now) {
     if (!signalTowerMesh) { signalTowerMesh = createSignalTowerMesh(); scene.add(signalTowerMesh); }
     signalTowerMesh.visible = true;
     const sx = renderActiveEvent.x * WORLD_SCALE, sz = renderActiveEvent.y * WORLD_SCALE;
-    signalTowerMesh.position.set(sx, 0, sz);
+    signalTowerMesh.position.set(sx, evFloorY, sz);
     signalTowerMesh.userData.dishGroup.rotation.y = t * 1.8;
     const w1 = (t * 0.85) % 1, w2 = (t * 0.85 + 0.5) % 1;
     signalTowerMesh.userData.waveRing1.scale.setScalar(0.7 + w1 * 2.6);
     signalTowerMesh.userData.waveRing1.material.opacity = (1 - w1) * 0.78;
     signalTowerMesh.userData.waveRing2.scale.setScalar(0.7 + w2 * 2.6);
     signalTowerMesh.userData.waveRing2.material.opacity = (1 - w2) * 0.78;
-    if (!meInMystery) {
+    if (!meInMystery && evFloorScale > 0) {
       eventAccentLight.color.setHex(0x38bdf8);
       eventAccentLight.distance = 18;
-      eventAccentLight.position.set(sx, 2.6, sz);
-      eventAccentLight.intensity = 2.0 + Math.sin(t * 6) * 0.6;
+      eventAccentLight.position.set(sx, evFloorY + 2.6, sz);
+      eventAccentLight.intensity = (2.0 + Math.sin(t * 6) * 0.6) * evFloorScale;
+      eventLightActive = true;
     }
   } else if (signalTowerMesh) signalTowerMesh.visible = false;
 
@@ -5020,20 +5566,21 @@ function animate(now) {
     if (!mysteryDoorMesh) { mysteryDoorMesh = createMysteryDoorMesh(); scene.add(mysteryDoorMesh); }
     mysteryDoorMesh.visible = true;
     const dx = renderActiveEvent.x * WORLD_SCALE, dz = renderActiveEvent.y * WORLD_SCALE;
-    mysteryDoorMesh.position.set(dx, 0, dz);
+    mysteryDoorMesh.position.set(dx, evFloorY, dz);
     const dp = 1 + Math.sin(t * 3.8) * 0.10;
     mysteryDoorMesh.userData.floorRing.scale.set(dp, dp, 1);
     mysteryDoorMesh.userData.floorRing.rotation.z = t * 0.8;
     mysteryDoorMesh.userData.auraMat.opacity = 0.28 + Math.sin(t * 4.5) * 0.14;
-    if (!meInMystery) {
+    if (!meInMystery && evFloorScale > 0) {
       eventAccentLight.color.setHex(0xfde047);
       eventAccentLight.distance = 20;
-      eventAccentLight.position.set(dx, 2.2, dz);
-      eventAccentLight.intensity = 2.3 + Math.sin(t * 4.2) * 0.55;
+      eventAccentLight.position.set(dx, evFloorY + 2.2, dz);
+      eventAccentLight.intensity = (2.3 + Math.sin(t * 4.2) * 0.55) * evFloorScale;
+      eventLightActive = true;
     }
   } else if (mysteryDoorMesh) mysteryDoorMesh.visible = false;
 
-  if (!showGen && !showSig && !showDoor && !meInMystery && eventAccentLight.intensity !== 0) {
+  if (!eventLightActive && eventAccentLight.intensity !== 0) {
     eventAccentLight.intensity = 0;
     eventAccentLight.position.set(0, -100, 0);
   }
@@ -5051,7 +5598,7 @@ function animate(now) {
     activeItemIds.add(it.id);
     let mesh = groundItemMeshes[it.id];
     if (!mesh) { mesh = createGroundItemMesh(); scene.add(mesh); groundItemMeshes[it.id] = mesh; }
-    mesh.position.set(it.x * WORLD_SCALE, 0, it.y * WORLD_SCALE);
+    mesh.position.set(it.x * WORLD_SCALE, getFloorHeight3D(it.z || 0, currentMapId), it.y * WORLD_SCALE);
     mesh.userData.fl.rotation.y = t * 2.2; mesh.userData.fl.position.y = 0.65 + Math.sin(t * 3.5) * 0.12;
   });
   for (const id in groundItemMeshes) if (!activeItemIds.has(id)) { scene.remove(groundItemMeshes[id]); delete groundItemMeshes[id]; }
@@ -5065,7 +5612,7 @@ function animate(now) {
       let mesh = trapMeshes[tr.id];
       if (!mesh) { mesh = createSeekerTrapMesh(); scene.add(mesh); trapMeshes[tr.id] = mesh; }
       mesh.visible = true;
-      mesh.position.set(tr.x * WORLD_SCALE, 0, tr.y * WORLD_SCALE);
+      mesh.position.set(tr.x * WORLD_SCALE, getFloorHeight3D(tr.z || 0, currentMapId), tr.y * WORLD_SCALE);
       const ud = mesh.userData;
       const pulse = 1 + Math.sin(t * 5.2) * 0.12;
       ud.floorRing.scale.set(pulse, pulse, 1);
@@ -5089,14 +5636,21 @@ function animate(now) {
     }
     luckyBlockMesh.visible = true;
     const lwx = renderLuckyBlock.x * WORLD_SCALE, lwz = renderLuckyBlock.y * WORLD_SCALE;
-    luckyBlockMesh.position.set(lwx, 0, lwz);
+    const lbFloorY = getFloorHeight3D(renderLuckyBlock.z || 0, currentMapId);
+    luckyBlockMesh.position.set(lwx, lbFloorY, lwz);
     luckyBlockMesh.userData.cube.rotation.y = t * 1.45;
     luckyBlockMesh.userData.cube.rotation.x = Math.sin(t * 1.8) * 0.14;
     luckyBlockMesh.userData.cube.position.y = 1.05 + Math.sin(t * 3.0) * 0.14;
     const rgPulse = 1 + Math.sin(t * 4.5) * 0.14;
     luckyBlockMesh.userData.glowRing.scale.set(rgPulse, rgPulse, 1);
-    luckyBlockLight.position.set(lwx, 1.25, lwz);
-    luckyBlockLight.intensity = 1.65 + Math.sin(t * 4.5) * 0.45;
+    const lbFloorScale = meInMystery ? 0 : getSameFloorLightScale(renderLuckyBlock.z || 0, curViewerZ);
+    if (lbFloorScale > 0) {
+      luckyBlockLight.position.set(lwx, lbFloorY + 1.25, lwz);
+      luckyBlockLight.intensity = (1.65 + Math.sin(t * 4.5) * 0.45) * lbFloorScale;
+    } else if (luckyBlockLight.intensity !== 0) {
+      luckyBlockLight.intensity = 0;
+      luckyBlockLight.position.set(0, -100, 0);
+    }
   } else {
     if (luckyBlockMesh) luckyBlockMesh.visible = false;
     if (luckyBlockLight.intensity !== 0) { luckyBlockLight.intensity = 0; luckyBlockLight.position.set(0, -100, 0); }
@@ -5105,7 +5659,8 @@ function animate(now) {
   for (let i = activeFlashBeams.length - 1; i >= 0; i--) {
     const b = activeFlashBeams[i]; b.life -= dt; const ratio = Math.max(0, b.life / b.maxLife);
     b.mesh.material.opacity = ratio * 0.58;
-    if (b.lightSlot) b.lightSlot.light.intensity = ratio * 3.6;
+    const flScale = meInMystery ? 0 : getSameFloorLightScale(b.z || 0, curViewerZ);
+    if (b.lightSlot) b.lightSlot.light.intensity = ratio * 3.6 * flScale;
     if (b.life <= 0) { scene.remove(b.mesh); releaseFxLight(b.lightSlot); b.mesh.geometry.dispose(); b.mesh.material.dispose(); activeFlashBeams.splice(i, 1); }
   }
 
@@ -5115,6 +5670,7 @@ function animate(now) {
     b.elapsed += dt;
     const ud = b.mesh.userData;
     const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw);
+    const blFloorScale = meInMystery ? 0 : getSameFloorLightScale(b.z || 0, curViewerZ);
 
     if (b.elapsed < b.chargeSec) {
       // Giai đoạn 1: Xuất hiện + há hàm + tụ cầu năng lượng trắng xanh
@@ -5131,7 +5687,7 @@ function animate(now) {
       ud.orbRing2.rotation.x += dt * 11;
       if (b.lightSlot) {
         b.lightSlot.light.position.set(b.baseX + fx * 1.2, b.baseY, b.baseZ + fz * 1.2);
-        b.lightSlot.light.intensity = 1.5 + p * 3.0;
+        b.lightSlot.light.intensity = (1.5 + p * 3.0) * blFloorScale;
       }
     } else if (b.elapsed < b.chargeSec + b.beamSec) {
       // Giai đoạn 2: Phóng tia sáng trắng-xanh cực mạnh + giật lùi + sóng xung kích
@@ -5159,7 +5715,7 @@ function animate(now) {
       ud.beamAura.material.opacity = 0.36 * fadeOut;
       if (ud.beamPierceGlow) ud.beamPierceGlow.material.opacity = 0.24 * fadeOut;
       ud.muzzleBurst.scale.setScalar(pulse * 1.15);
-      if (b.lightSlot) b.lightSlot.light.intensity = 5.2 * fadeOut;
+      if (b.lightSlot) b.lightSlot.light.intensity = 5.2 * fadeOut * blFloorScale;
 
       ud.beamRings.forEach(rm => {
         rm.position.z -= dt * 26;
@@ -5176,7 +5732,7 @@ function animate(now) {
       b.mesh.scale.set(sc, sc, sc);
       b.mesh.position.set(b.baseX, b.baseY + ep * 0.55, b.baseZ);
       ud.jawGroup.rotation.x = -0.78 * (1 - ep);
-      if (b.lightSlot) b.lightSlot.light.intensity = Math.max(0, (1 - ep) * 2.0);
+      if (b.lightSlot) b.lightSlot.light.intensity = Math.max(0, (1 - ep) * 2.0) * blFloorScale;
       if (ep >= 1) {
         scene.remove(b.mesh);
         disposeObject3D(b.mesh);
@@ -5200,7 +5756,8 @@ function animate(now) {
     ud.darkRingMat.opacity = 0.92 * fade;
     ud.violetRingMat.opacity = 0.88 * fade;
     ud.soulWave.scale.setScalar(1 + p * 0.45);
-    if (vb.lightSlot) vb.lightSlot.light.intensity = 3.6 * fade;
+    const vbFloorScale = meInMystery ? 0 : getSameFloorLightScale(vb.z || 0, curViewerZ);
+    if (vb.lightSlot) vb.lightSlot.light.intensity = 3.6 * fade * vbFloorScale;
     if (p >= 1) {
       scene.remove(vb.mesh);
       disposeObject3D(vb.mesh);
@@ -5224,7 +5781,7 @@ function animate(now) {
     const fadeOut = remainRatio < 0.14 ? Math.max(0.01, remainRatio / 0.14) : 1.0;
     const sc = (0.45 + (1 - Math.pow(1 - growIn, 3)) * 0.72) * fadeOut;
 
-    const swx = curX * WORLD_SCALE, swy = 1.48 + Math.sin(t * 14 + i) * 0.045, swz = curY * WORLD_SCALE;
+    const swx = curX * WORLD_SCALE, swy = (typeof s.baseY === 'number' ? s.baseY : 1.48) + Math.sin(t * 14 + i) * 0.045, swz = curY * WORLD_SCALE;
     s.mesh.position.set(swx, swy, swz);
     s.mesh.scale.set(sc, sc, sc * (1.0 + (1 - growIn) * 0.35));
 
@@ -5252,8 +5809,9 @@ function animate(now) {
     ud.pierceBodyMat.opacity = 0.30 * fadeOut;
     ud.pierceEyeMat.opacity = 0.82 * fadeOut;
     if (s.lightSlot) {
+      const ssFloorScale = meInMystery ? 0 : getSameFloorLightScale(s.z || 0, curViewerZ);
       s.lightSlot.light.position.set(swx, swy, swz);
-      s.lightSlot.light.intensity = 3.2 * fadeOut;
+      s.lightSlot.light.intensity = 3.2 * fadeOut * ssFloorScale;
     }
 
     if (s.traveled >= s.range) {
@@ -5325,9 +5883,9 @@ function animate(now) {
       localPlayer.moving = false;
       localPlayer.vx = 0; localPlayer.vy = 0;
     } else {
-      const proxy = { x: localPlayer.x, y: localPlayer.y, status: meObj.status, inMysteryRoom: !!meObj.inMysteryRoom };
+      const proxy = { x: localPlayer.x, y: localPlayer.y, z: localPlayer.z || 0, status: meObj.status, inMysteryRoom: !!meObj.inMysteryRoom };
       moveWithCollision(proxy, wDx * spd, wDy * spd, dt, physPhase);
-      localPlayer.x = proxy.x; localPlayer.y = proxy.y;
+      localPlayer.x = proxy.x; localPlayer.y = proxy.y; localPlayer.z = proxy.z;
       const movedDist = Math.hypot(localPlayer.x - prevX, localPlayer.y - prevY);
       localPlayer.moving = movedDist > 0.15;
       if (localPlayer.moving && dt > 0.001) {
@@ -5365,7 +5923,7 @@ function animate(now) {
 
     if (isHost && hostRoom && hostRoom.players[myId] && hostRoom.players[myId].tpSeq === localPlayer.tpSeq) {
       const hp = hostRoom.players[myId];
-      hp.x = localPlayer.x; hp.y = localPlayer.y; hp.yaw = camYaw; hp.moving = localPlayer.moving;
+      hp.x = localPlayer.x; hp.y = localPlayer.y; hp.z = localPlayer.z || 0; hp.yaw = camYaw; hp.moving = localPlayer.moving;
       hp.vx = localPlayer.moving ? localPlayer.vx : 0;
       hp.vy = localPlayer.moving ? localPlayer.vy : 0;
       if (isInputEdge) {
@@ -5381,11 +5939,11 @@ function animate(now) {
       if (now - (localPlayer.lastPickupCheckMs || 0) >= 140) {
         if (meObj.role === 'hider' && meObj.status === 'alive' && !meObj.hasItem && !meObj.secretChar && !meObj.inMysteryRoom) {
           for (let ii = 0; ii < renderItems.length; ii++) {
-            if (Math.hypot(localPlayer.x - renderItems[ii].x, localPlayer.y - renderItems[ii].y) < 50) { nearPickup = true; break; }
+            if (isOnSameFloorBand(localPlayer.z, renderItems[ii].z) && Math.hypot(localPlayer.x - renderItems[ii].x, localPlayer.y - renderItems[ii].y) < 50) { nearPickup = true; break; }
           }
         }
         if (!nearPickup && renderLuckyBlock && gamePhase === 'playing' && !meObj.inMysteryRoom && (meObj.role === 'seeker' || (meObj.role === 'hider' && meObj.status === 'alive'))) {
-          if (Math.hypot(localPlayer.x - renderLuckyBlock.x, localPlayer.y - renderLuckyBlock.y) < 52) nearPickup = true;
+          if (isOnSameFloorBand(localPlayer.z, renderLuckyBlock.z) && Math.hypot(localPlayer.x - renderLuckyBlock.x, localPlayer.y - renderLuckyBlock.y) < 52) nearPickup = true;
         }
       }
       // Lightweight Guest-Seeker catchCheck when local Seeker visually touches an alive Hider in LOS
@@ -5396,7 +5954,8 @@ function animate(now) {
           const hp = renderPlayers[hi];
           if (hp.id === myId || hp.role !== 'hider' || hp.status !== 'alive' || hp.inMysteryRoom || hp.grace || (hp.cloakTimer || 0) > 0 || (hp.totemTimer || 0) > 0) continue;
           const spH = smoothPlayers[hp.id] || hp;
-          if (Math.hypot(localPlayer.x - spH.x, localPlayer.y - spH.y) < touchR && hasLineOfSight(localPlayer.x, localPlayer.y, spH.x, spH.y)) {
+          const hz = typeof spH.z === 'number' ? spH.z : (hp.z || 0);
+          if (isOnSameFloorBand(localPlayer.z, hz) && Math.hypot(localPlayer.x - spH.x, localPlayer.y - spH.y) < touchR && hasLineOfSight(localPlayer.x, localPlayer.y, spH.x, spH.y, localPlayer.z || 0, hz)) {
             catchTargetId = hp.id;
             break;
           }
@@ -5458,6 +6017,7 @@ function animate(now) {
   activePlayerIds.clear();
   const viewerX = localPlayer.initialized ? localPlayer.x : (meObj ? meObj.x : 0);
   const viewerY = localPlayer.initialized ? localPlayer.y : (meObj ? meObj.y : 0);
+  const viewerZ = localPlayer.initialized ? (localPlayer.z || 0) : (meObj ? (meObj.z || 0) : 0);
   const seekerLightList = [];
 
   renderPlayers.forEach(p => {
@@ -5469,30 +6029,33 @@ function animate(now) {
       if (playerMeshes[p.id]) playerMeshes[p.id].mesh.visible = false;
       // Nếu Người Bắt đang tàng hình -> giấu luôn ánh sáng!
       if (p.role === 'seeker' && localPlayer.initialized && !pHideLight) {
-        seekerLightList.push({ x: localPlayer.x, y: localPlayer.y, theme: p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal') });
+        seekerLightList.push({ x: localPlayer.x, y: localPlayer.y, z: localPlayer.z || 0, theme: p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal') });
       }
       return;
     }
     let sp = smoothPlayers[p.id];
     if (!sp) {
+      const pz = p.z || 0;
       sp = {
-        x: p.x, y: p.y, yaw: p.yaw, tx: p.x, ty: p.y,
+        x: p.x, y: p.y, z: pz, yaw: p.yaw, tx: p.x, ty: p.y, tz: pz,
         vx: p.vx || 0, vy: p.vy || 0, rxMs: now, lastMovedMs: now,
         tpSeq: p.tpSeq, errX: 0, errY: 0, lastExtrapolating: false,
-        snapshots: [{ st: renderServerT, x: p.x, y: p.y, yaw: p.yaw, vx: p.vx || 0, vy: p.vy || 0, moving: !!p.moving, tpSeq: p.tpSeq }]
+        snapshots: [{ st: renderServerT, x: p.x, y: p.y, z: pz, yaw: p.yaw, vx: p.vx || 0, vy: p.vy || 0, moving: !!p.moving, tpSeq: p.tpSeq }]
       };
       smoothPlayers[p.id] = sp;
     }
     sampleRemotePlayerInterp(p, sp, renderServerT, dt);
+    const spZ = typeof sp.z === 'number' ? sp.z : (p.z || 0);
     if (p.role === 'seeker' && !pHideLight) {
-      seekerLightList.push({ x: sp.x, y: sp.y, theme: p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal') });
+      seekerLightList.push({ x: sp.x, y: sp.y, z: spZ, theme: p.sansActive ? 'sans' : (p.knightActive ? 'knight' : 'normal') });
     }
 
     const entry = syncPlayerMesh3D(p);
     const visibleInWorld = (p.status !== 'eliminated' && !pInvisToMe);
     entry.mesh.visible = visibleInWorld;
     if (visibleInWorld) {
-      entry.mesh.position.set(sp.x * WORLD_SCALE, 0, sp.y * WORLD_SCALE); entry.mesh.rotation.y = sp.yaw;
+      const pFloorY = p.inMysteryRoom ? 0 : getFloorHeight3D(spZ, currentMapId);
+      entry.mesh.position.set(sp.x * WORLD_SCALE, pFloorY, sp.y * WORLD_SCALE); entry.mesh.rotation.y = sp.yaw;
       const ud = entry.mesh.userData;
       if (ud.spinWheel) ud.spinWheel.rotation.z += dt * 1.1;
       if (ud.sansEyeGlow) {
@@ -5567,7 +6130,7 @@ function animate(now) {
           entry.nameTag.visible = true; entry.nameTag.material.depthTest = false;
           entry.nameTag.renderOrder = 1000;
         } else {
-          entry.nameTag.visible = Math.hypot(sp.x - viewerX, sp.y - viewerY) < 310 && hasLineOfSight(viewerX, viewerY, sp.x, sp.y);
+          entry.nameTag.visible = Math.hypot(sp.x - viewerX, sp.y - viewerY) < 310 && hasLineOfSight(viewerX, viewerY, sp.x, sp.y, viewerZ, spZ);
           entry.nameTag.material.depthTest = true;
           entry.nameTag.renderOrder = 0;
         }
@@ -5584,12 +6147,18 @@ function animate(now) {
     const sl = seekerRedLights[li];
     const info = (gamePhase !== 'ended') ? seekerLightList[li] : null;
     if (info) {
-      const lightHex = info.theme === 'sans' ? 0x1e9eff : (info.theme === 'knight' ? 0x8b6dff : 0xff1a24);
-      sl.color.setHex(lightHex);
-      sl.position.set(info.x * WORLD_SCALE, 1.85, info.y * WORLD_SCALE);
-      const isSpecial = (info.theme !== 'normal');
-      const baseInt = (meObj && meObj.role === 'seeker') ? (isSpecial ? 1.78 : 1.45) : (isSpecial ? 4.1 : 3.4);
-      sl.intensity = baseInt + Math.sin(t * 5.5 + li * 1.4) * 0.5;
+      const floorScale = meInMystery ? 0 : getSameFloorLightScale(info.z || 0, viewerZ);
+      if (floorScale > 0) {
+        const lightHex = info.theme === 'sans' ? 0x1e9eff : (info.theme === 'knight' ? 0x8b6dff : 0xff1a24);
+        sl.color.setHex(lightHex);
+        sl.position.set(info.x * WORLD_SCALE, getFloorHeight3D(info.z || 0, currentMapId) + 1.85, info.y * WORLD_SCALE);
+        const isSpecial = (info.theme !== 'normal');
+        const baseInt = (meObj && meObj.role === 'seeker') ? (isSpecial ? 1.78 : 1.45) : (isSpecial ? 4.1 : 3.4);
+        sl.intensity = (baseInt + Math.sin(t * 5.5 + li * 1.4) * 0.5) * floorScale;
+      } else {
+        sl.intensity = 0;
+        sl.position.set(0, -100, 0);
+      }
     } else if (sl.intensity !== 0) {
       sl.intensity = 0;
       sl.position.set(0, -100, 0);
@@ -5604,7 +6173,8 @@ function animate(now) {
   if (localPlayer.initialized && meObj) {
     const isSpec = (meObj.status === 'eliminated');
     const bob = (localPlayer.moving && !isSpec) ? Math.sin(t * 12) * 0.075 : 0;
-    camera.position.set(localPlayer.x * WORLD_SCALE, isSpec ? 2.55 : (1.62 + bob), localPlayer.y * WORLD_SCALE);
+    const camFloorY = meObj.inMysteryRoom ? 0 : getFloorHeight3D(localPlayer.z || 0, currentMapId);
+    camera.position.set(localPlayer.x * WORLD_SCALE, (isSpec ? 2.55 : (1.62 + bob)) + camFloorY, localPlayer.y * WORLD_SCALE);
     camera.rotation.y = camYaw; camera.rotation.x = camPitch; playerFlashLight.position.copy(camera.position);
 
     const meIsHidden = !!(meObj.sansActive || meObj.knightActive || meObj.secretChar);
