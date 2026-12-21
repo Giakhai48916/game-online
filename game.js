@@ -183,10 +183,12 @@ function preloadSkillAudios() {
   shadeSoulSfx.preload();
 }
 
-// Nhạc nền giao diện / phòng chờ (lobby-bgm.m4a) và 2 bài nhạc trong trận chọn ngẫu nhiên (bgm.mp3 / supermega.mp3)
+// Nhạc nền giao diện / phòng chờ (lobby-bgm.m4a), 2 bài ngẫu nhiên trong trận (bgm.mp3 / supermega.mp3)
+// và nhạc nền riêng cho Backrooms Level 37 — The Poolrooms (poolrooms-bgm.m4a)
 // Không tải trước nhạc nền trong trận ngay tại màn hình menu để tránh nghẽn băng thông lúc kết nối phòng
 var LOBBY_BGM_TRACK = 'lobby-bgm.m4a';
 var MATCH_BGM_TRACKS = ['bgm.mp3', 'supermega.mp3'];
+var LEVEL37_BGM_TRACK = 'poolrooms-bgm.m4a';
 
 var lobbyBgmAudio = new Audio(LOBBY_BGM_TRACK);
 lobbyBgmAudio.loop = true;
@@ -197,6 +199,7 @@ bgmAudio.loop = true;
 bgmAudio.preload = 'none';
 var gameBgmAudio = bgmAudio;
 var activeMatchBgmIdx = 0;
+var activeMatchBgmSrc = MATCH_BGM_TRACKS[0];
 
 let lobbyBgmShouldPlay = true;
 let gameBgmShouldPlay = false;
@@ -246,14 +249,25 @@ function stopLobbyBgm() {
   } catch (e) {}
 }
 
-function startGameBgm(restart = false, trackIdx) {
+function startGameBgm(restart = false, trackIdx, customSrc) {
   stopLobbyBgm();
-  if (typeof trackIdx === 'number' && trackIdx >= 0 && trackIdx < MATCH_BGM_TRACKS.length) {
-    const nextIdx = Math.floor(trackIdx);
-    if (nextIdx !== activeMatchBgmIdx || !bgmAudio.getAttribute('src')) {
+  if (typeof customSrc === 'string' && customSrc) {
+    const nextIdx = (typeof trackIdx === 'number' && isFinite(trackIdx)) ? Math.floor(trackIdx) : 2;
+    if (customSrc !== activeMatchBgmSrc || nextIdx !== activeMatchBgmIdx || !bgmAudio.getAttribute('src')) {
       try { bgmAudio.pause(); } catch (e) {}
       activeMatchBgmIdx = nextIdx;
-      bgmAudio.src = MATCH_BGM_TRACKS[activeMatchBgmIdx];
+      activeMatchBgmSrc = customSrc;
+      bgmAudio.src = customSrc;
+      restart = true;
+    }
+  } else if (typeof trackIdx === 'number' && trackIdx >= 0 && trackIdx < MATCH_BGM_TRACKS.length) {
+    const nextIdx = Math.floor(trackIdx);
+    const nextSrc = MATCH_BGM_TRACKS[nextIdx];
+    if (nextSrc !== activeMatchBgmSrc || nextIdx !== activeMatchBgmIdx || !bgmAudio.getAttribute('src')) {
+      try { bgmAudio.pause(); } catch (e) {}
+      activeMatchBgmIdx = nextIdx;
+      activeMatchBgmSrc = nextSrc;
+      bgmAudio.src = nextSrc;
       restart = true;
     }
   }
@@ -3890,8 +3904,13 @@ function handleClientPacket(data) {
     hideAllEventAndLuckyHud();
     boostVignette.classList.add('hidden'); seekerInvisVignette.classList.add('hidden'); cloakVignette.classList.add('hidden'); seekerSkillPicker.classList.add('hidden');
     hudDirty = true;
-    const matchTrackIdx = (data.bgmTrack === 0 || data.bgmTrack === 1) ? data.bgmTrack : (Math.random() < 0.5 ? 0 : 1);
-    showScreen(gameScreen); resize3D(); detectTouchControls(); showTemporarySwipeTip(); startGameBgm(true, matchTrackIdx);
+    showScreen(gameScreen); resize3D(); detectTouchControls(); showTemporarySwipeTip();
+    if ((typeof data.bgmSrc === 'string' && data.bgmSrc) || (currentMapId === 'level37' && data.bgmTrack !== 0 && data.bgmTrack !== 1)) {
+      startGameBgm(true, 2, data.bgmSrc || LEVEL37_BGM_TRACK);
+    } else {
+      const matchTrackIdx = (data.bgmTrack === 0 || data.bgmTrack === 1) ? data.bgmTrack : (Math.random() < 0.5 ? 0 : 1);
+      startGameBgm(true, matchTrackIdx, null);
+    }
     const mapMeta = getMapMeta(currentMapId);
     showToast(mapMeta.toastTitle || (currentMapId === 'level36' ? '✈️ Bản đồ: LEVEL 36 — Sân Bay Bỏ Hoang' : '🗺️ Bản đồ: LEVEL 0 — Mê Cung Đèn Vàng'), 'info');
   } else if (data.type === 'gameState') {
@@ -4191,7 +4210,7 @@ btnCreate.addEventListener('click', () => {
       updateHudNetPing('host', 0);
       if (!hostRoom || hostRoom.code !== code) {
         hostRoom = {
-          code, hostId, phase: 'lobby', timer: 0, matchDuration: 180, finalMinuteAlerted: false, bgmTrack: 0,
+          code, hostId, phase: 'lobby', timer: 0, matchDuration: 180, finalMinuteAlerted: false, bgmTrack: 0, bgmSrc: null,
           mapId: 'level0', mapSeed: 1, mapGrid: null,
           items: [], luckyBlock: null, luckySpawnTimer: LUCKY_FIRST_SPAWN_SEC,
           activeEvent: null, eventTimer: EVENT_INTERVAL_SEC,
@@ -4261,7 +4280,8 @@ btnCreate.addEventListener('click', () => {
             mapRows: encodeMapGrid(activeMapGrid),
             mapId: hostRoom.mapId || currentMapId || 'level0',
             mapSeed: hostRoom.mapSeed || currentMapSeed || 1,
-            bgmTrack: typeof hostRoom.bgmTrack === 'number' ? hostRoom.bgmTrack : 0
+            bgmTrack: typeof hostRoom.bgmTrack === 'number' ? hostRoom.bgmTrack : 0,
+            bgmSrc: hostRoom.bgmSrc || null
           });
         }
       }
@@ -4303,7 +4323,7 @@ btnJoin.addEventListener('click', () => {
     name,
     skin: myCosmetics.skin,
     hat: myCosmetics.hat,
-    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 31
+    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 32
   }, {
     onProgress: (text) => {
       setMenuLoading(true, text);
@@ -4444,13 +4464,18 @@ btnStartGame.addEventListener('click', () => {
   });
 
   let chosenBgmTrack;
+  let chosenBgmSrc = null;
   if (hostRoom._forceBgmTrack === 0 || hostRoom._forceBgmTrack === 1) {
     chosenBgmTrack = hostRoom._forceBgmTrack;
     delete hostRoom._forceBgmTrack;
+  } else if (chosenMapId === 'level37') {
+    chosenBgmTrack = 2;
+    chosenBgmSrc = LEVEL37_BGM_TRACK;
   } else {
     chosenBgmTrack = Math.random() < 0.5 ? 0 : 1;
   }
   hostRoom.bgmTrack = chosenBgmTrack;
+  hostRoom.bgmSrc = chosenBgmSrc;
   hostRoom.items = []; hostRoom.traps = []; hostRoom.luckyBlock = null; hostRoom.luckySpawnTimer = LUCKY_FIRST_SPAWN_SEC; hostRoom.activeEvent = null; hostRoom.eventTimer = EVENT_INTERVAL_SEC; hostRoom.activeBlasters = []; hostRoom.activeShadeSouls = []; hostRoom._urgentSync = false; hostRoom._lastUrgentFlushMs = 0; hostRoom._lastEdgePushMs = 0; hostMaintainFlashlights(); hostRoom.phase = 'prep'; hostRoom.timer = PREP_DURATION; hostRoom.finalMinuteAlerted = false;
   hostBroadcast({
     type: 'gameStarted',
@@ -4459,7 +4484,8 @@ btnStartGame.addEventListener('click', () => {
     mapRows: encodeMapGrid(newMap),
     mapId: hostRoom.mapId,
     mapSeed: hostRoom.mapSeed,
-    bgmTrack: hostRoom.bgmTrack
+    bgmTrack: hostRoom.bgmTrack,
+    bgmSrc: hostRoom.bgmSrc
   });
   hostBroadcast({
     type: 'toast',
