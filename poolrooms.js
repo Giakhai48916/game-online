@@ -828,6 +828,7 @@
     let originCellZ = Math.floor((layout.center * TILE_WORLD - span * 0.5) / dx);
     let stepCount = 0;
     let accumDt = 0;
+    let frameSkip = 0;
     let maxAbsH = 0;
     let activeEnergy = 0;
     let reflectedMaskCells = 0;
@@ -1092,6 +1093,9 @@
         }
       }
 
+      // Throttle PDE updates to ~30Hz in Smooth Mode (still physically interactive & reflects off walls!)
+      if (isLow && (++frameSkip & 1)) return;
+
       // Fixed 60Hz PDE substeps (max 2 per frame for crisp smooth performance)
       accumDt += safeDt;
       const subDt = 1 / 60;
@@ -1352,6 +1356,7 @@
         uReflTex: waveUniforms.uReflTex,
         uReflMatrix: waveUniforms.uReflMatrix,
         uUsePlanarReflection: waveUniforms.uUsePlanarReflection,
+        uLowWater: waveUniforms.uLowWater,
         uFogColor: waveUniforms.uFogColor,
         uFogDensity: waveUniforms.uFogDensity,
         uSunDir: waveUniforms.uSunDir,
@@ -1404,6 +1409,7 @@
         uniform float uPoolBlackout;
         uniform sampler2D uReflTex;
         uniform float uUsePlanarReflection;
+        uniform float uLowWater;
         uniform vec3 uFogColor;
         uniform float uFogDensity;
         uniform vec3 uSunDir;
@@ -1471,6 +1477,33 @@
           vec2 lmUv = clamp(vWorldPos.xz / uPoolWorldSize, 0.002, 0.998);
           vec4 gi = texture2D(uPoolLightMap, lmUv);
           float lightLvl = (mix(0.045, 1.05, gi.r) + gi.g * 0.55) * mix(0.62, 1.0, gi.a) * uPoolBlackout;
+
+          // Ultra-fast fragment shader path for Smooth Mode (zero capWave trig, zero caustics, zero pow() specular!)
+          if (uLowWater > 0.5) {
+            vec3 lowN = normalize(vec3(-pdeGx, 1.0, -pdeGz));
+            vec3 lowRefr = refract(-V, lowN, 1.0 / 1.333);
+            float ltHit = clamp((0.0 - vWorldPos.y) / min(-0.12, lowRefr.y), 0.1, 6.0);
+            vec2 lFloorXZ = vWorldPos.xz + lowRefr.xz * ltHit;
+            vec3 lTile = sampleFloorMosaic(lFloorXZ);
+            vec3 lAbsorb = exp(-vec3(0.95, 0.19, 0.25) * ltHit * 1.4);
+            vec3 lCol = lTile * vec3(0.86, 0.98, 0.92) * (lightLvl * 1.15) * lAbsorb
+                      + vec3(0.02, 0.30, 0.26) * (0.12 + lightLvl * 0.92) * (1.0 - lAbsorb);
+            float lFres = clamp(0.10 + (1.0 - NdotV) * 0.48, 0.10, 0.62);
+            vec3 lSky = mix(vec3(0.46, 0.60, 0.58), vec3(0.90, 0.96, 0.92), clamp(gi.r * 1.2, 0.0, 1.0)) * lightLvl;
+            lCol = mix(lCol, lSky, lFres);
+            if (uSeekerPos0.y > -50.0) {
+              vec3 lv0 = uSeekerPos0 - vWorldPos;
+              lCol += uSeekerCol0 * (0.35 / (1.0 + dot(lv0, lv0) * 0.055));
+            }
+            if (uSeekerPos1.y > -50.0) {
+              vec3 lv1 = uSeekerPos1 - vWorldPos;
+              lCol += uSeekerCol1 * (0.35 / (1.0 + dot(lv1, lv1) * 0.055));
+            }
+            float lFog = 1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth);
+            lCol = mix(lCol, uFogColor, clamp(lFog, 0.0, 1.0));
+            gl_FragColor = vec4(lCol, 1.0);
+            return;
+          }
 
           // 1. SNELL'S LAW REFRACTED UNDERWATER FLOOR + DUAL CAUSTICS + BEER-LAMBERT ABSORPTION
           vec3 refrDir = refract(-V, N, 1.0 / 1.333);
@@ -1682,6 +1715,7 @@
       uReflTex: { value: reflRT.texture },
       uReflMatrix: { value: reflMatrix },
       uUsePlanarReflection: { value: isLow ? 0.0 : 1.0 },
+      uLowWater: { value: isLow ? 1.0 : 0.0 },
       uFogColor: { value: new THREE.Color(0x081a1c) },
       uFogDensity: { value: 0.022 },
       uSunDir: { value: new THREE.Vector3(0.42, 0.85, 0.30).normalize() },
@@ -2039,12 +2073,14 @@
     jailRing.position.set(cageCenterX, WATER_Y + 0.03, cageCenterZ);
     group.add(jailRing);
 
-    // 11. Interactive Water Surface (High-res vertex-displaced player-centered mesh + full arena skirt!)
+    // 11. Interactive Water Surface (High-res 128x128 in Ultra Mode; lightweight 40x40 in Smooth Mode!)
     const waterMat = trackMat(createPoolWaterMaterial(sharedUniforms, waveUniforms));
     const waterGroup = new THREE.Group();
-    const innerWaterGeo = trackGeo(new THREE.PlaneGeometry(34, 34, 128, 128));
-    innerWaterGeo.rotateX(-Math.PI * 0.5);
-    const innerWaterMesh = new THREE.Mesh(innerWaterGeo, waterMat);
+    const innerWaterHighGeo = trackGeo(new THREE.PlaneGeometry(34, 34, 128, 128));
+    innerWaterHighGeo.rotateX(-Math.PI * 0.5);
+    const innerWaterLowGeo = trackGeo(new THREE.PlaneGeometry(34, 34, 40, 40));
+    innerWaterLowGeo.rotateX(-Math.PI * 0.5);
+    const innerWaterMesh = new THREE.Mesh(isLow ? innerWaterLowGeo : innerWaterHighGeo, waterMat);
     innerWaterMesh.position.set(cageCenterX, WATER_Y, cageCenterZ);
     innerWaterMesh.frustumCulled = false;
     waterGroup.add(innerWaterMesh);
@@ -2096,10 +2132,33 @@
       };
     };
 
+    // Cache original PBR bump/roughness maps so Smooth Mode strips derivative math cleanly & Ultra restores 100%
+    const pbrMats = [wallMat, ceilMat, pillarMat, archMat, deckMat].map(m => ({
+      mat: m,
+      bumpMap: m.bumpMap || null,
+      roughnessMap: m.roughnessMap || null
+    }));
+    const applyPbrMaps = (low) => {
+      for (let i = 0; i < pbrMats.length; i++) {
+        const entry = pbrMats[i];
+        const wantBump = low ? null : entry.bumpMap;
+        const wantRough = low ? null : entry.roughnessMap;
+        if (entry.mat.bumpMap !== wantBump || entry.mat.roughnessMap !== wantRough) {
+          entry.mat.bumpMap = wantBump;
+          entry.mat.roughnessMap = wantRough;
+          entry.mat.needsUpdate = true;
+        }
+      }
+    };
+    if (isLow) applyPbrMaps(true);
+
     const setLowGraphics = (low) => {
       isLow = !!low;
       sharedUniforms.uPoolCaustics.value = isLow ? 0.0 : 1.0;
       waveUniforms.uUsePlanarReflection.value = isLow ? 0.0 : 1.0;
+      waveUniforms.uLowWater.value = isLow ? 1.0 : 0.0;
+      innerWaterMesh.geometry = isLow ? innerWaterLowGeo : innerWaterHighGeo;
+      applyPbrMaps(isLow);
       waveSim.setQuality(isLow);
       waveUniforms.uWaveTex.value = waveSim.getTexture();
       waveUniforms.uWaveSpan.value = waveSim.getSpan();
@@ -2255,6 +2314,9 @@
       isLowGraphics: isLow,
       planarReflectionActive: !isLow,
       causticsActive: sharedUniforms.uPoolCaustics.value > 0.5,
+      lowWaterShader: waveUniforms.uLowWater.value > 0.5,
+      waterTris: innerWaterMesh.geometry && innerWaterMesh.geometry.index ? (innerWaterMesh.geometry.index.count / 3) : 0,
+      worldBumpActive: !!wallMat.bumpMap,
       water: waveSim.getDebugStats(),
       lightmap: lm.stats,
       stats,

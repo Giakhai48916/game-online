@@ -4070,9 +4070,49 @@
       });
     }
     if (id === 'level36') {
-      return buildLevel363D(scene, grid, s);
+      const built36 = buildLevel363D(scene, grid, s);
+      if (currentLowGraphics) applyWorldLowGraphics(true);
+      return built36;
     }
-    return buildLevel03D(scene, grid, s);
+    const built0 = buildLevel03D(scene, grid, s);
+    if (currentLowGraphics) applyWorldLowGraphics(true);
+    return built0;
+  }
+
+  let currentLowGraphics = false;
+
+  function applyWorldLowGraphics(isLow) {
+    if (!activeState || activeState.poolrooms || !activeState.group) return;
+    activeState.group.traverse(o => {
+      if (!o.material) return;
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      for (let i = 0; i < ms.length; i++) {
+        const m = ms[i];
+        if (!m || !m.isMeshStandardMaterial) continue;
+        if (!m.userData._brMapsSaved) {
+          m.userData._brMapsSaved = true;
+          m.userData._origBumpMap = m.bumpMap || null;
+          m.userData._origRoughMap = m.roughnessMap || null;
+        }
+        const wb = isLow ? null : m.userData._origBumpMap;
+        const wr = isLow ? null : m.userData._origRoughMap;
+        if (m.bumpMap !== wb || m.roughnessMap !== wr) {
+          m.bumpMap = wb;
+          m.roughnessMap = wr;
+          m.needsUpdate = true;
+        }
+      }
+    });
+    const wm = activeState.workingMaterials;
+    if (wm) {
+      if (wm.coneMat) wm.coneMat.visible = !isLow;
+      if (wm.spillMat) wm.spillMat.visible = !isLow;
+    }
+    const chs = activeState.flickerRenderChannels || [];
+    for (let i = 0; i < chs.length; i++) {
+      if (chs[i].coneMat) chs[i].coneMat.visible = !isLow;
+      if (chs[i].spillMat) chs[i].spillMat.visible = !isLow;
+    }
   }
 
   function getSurfaceHeightAt(wx, wz, mapId) {
@@ -4092,9 +4132,12 @@
   }
 
   function setGraphicsMode(isLowLatency) {
+    currentLowGraphics = !!isLowLatency;
     if (activeState && activeState.poolrooms && typeof activeState.poolrooms.setLowGraphics === 'function') {
-      activeState.poolrooms.setLowGraphics(!!isLowLatency);
+      activeState.poolrooms.setLowGraphics(currentLowGraphics);
+      return;
     }
+    applyWorldLowGraphics(currentLowGraphics);
   }
 
   function renderMapPrePass(renderer, scene, camera, fpFlashlight) {

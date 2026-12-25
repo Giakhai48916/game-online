@@ -3224,9 +3224,55 @@ function buildJudgementHall3D() {
 }
 
 // Bẫy tàng hình của Người Bắt (chỉ Người Bắt nhìn thấy, Người Chạy không thể thấy!)
-// Dùng MeshBasic / Standard nhẹ & 0 PointLight để không biên dịch lại shader
+// Dùng chung geometry tĩnh + hỗ trợ Chế độ mượt (applyTrapQuality: giảm còn 3 draw call đục, 0 additive overdraw)
+let _sharedTrapGeos = null;
+function getSharedTrapGeos() {
+  if (_sharedTrapGeos) return _sharedTrapGeos;
+  _sharedTrapGeos = {
+    basePlate: new THREE.CylinderGeometry(0.56, 0.64, 0.07, 16),
+    jawRim: new THREE.TorusGeometry(0.50, 0.055, 8, 20),
+    tooth: new THREE.ConeGeometry(0.055, 0.17, 5),
+    core: new THREE.CylinderGeometry(0.20, 0.22, 0.09, 14),
+    floorRing: new THREE.RingGeometry(0.62, 0.94, 24)
+  };
+  return _sharedTrapGeos;
+}
+
+function applyTrapQuality(trapGroup, isLow) {
+  if (!trapGroup || !trapGroup.userData) return;
+  const ud = trapGroup.userData;
+  const low = !!isLow;
+  if (ud.teethGroup) ud.teethGroup.visible = !low;
+  if (ud.floorRing) ud.floorRing.visible = !low;
+  if (ud.metalMat) {
+    const wantTrans = !low;
+    if (ud.metalMat.transparent !== wantTrans) {
+      ud.metalMat.transparent = wantTrans;
+      ud.metalMat.opacity = low ? 1.0 : 0.90;
+      ud.metalMat.needsUpdate = true;
+    }
+  }
+  if (ud.jawMat) {
+    const wantTrans = !low;
+    if (ud.jawMat.transparent !== wantTrans) {
+      ud.jawMat.transparent = wantTrans;
+      ud.jawMat.opacity = low ? 1.0 : 0.92;
+      ud.jawMat.needsUpdate = true;
+    }
+  }
+  if (ud.coreMat) {
+    const wantTrans = !low;
+    if (ud.coreMat.transparent !== wantTrans) {
+      ud.coreMat.transparent = wantTrans;
+      ud.coreMat.opacity = low ? 1.0 : 0.88;
+      ud.coreMat.needsUpdate = true;
+    }
+  }
+}
+
 function createSeekerTrapMesh() {
   const g = new THREE.Group();
+  const geos = getSharedTrapGeos();
 
   const metalMat = new THREE.MeshStandardMaterial({
     color: 0x3b1219, roughness: 0.35, metalness: 0.72, transparent: true, opacity: 0.90
@@ -3243,31 +3289,32 @@ function createSeekerTrapMesh() {
   });
 
   // Đế đĩa bẫy kẹp thép
-  const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.64, 0.07, 16), metalMat);
+  const basePlate = new THREE.Mesh(geos.basePlate, metalMat);
   basePlate.position.y = 0.04;
   g.add(basePlate);
 
-  // Vòng kẹp hai bên + răng cưa sắc bén
-  const jawRim = new THREE.Mesh(new THREE.TorusGeometry(0.50, 0.055, 8, 20), jawMat);
+  // Vòng kẹp hai bên + răng cưa sắc bén (gói gọn trong teethGroup để tắt nhanh ở Chế độ mượt)
+  const jawRim = new THREE.Mesh(geos.jawRim, jawMat);
   jawRim.rotation.x = Math.PI / 2;
   jawRim.position.y = 0.11;
   g.add(jawRim);
 
-  const toothGeo = new THREE.ConeGeometry(0.055, 0.17, 5);
+  const teethGroup = new THREE.Group();
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    const tooth = new THREE.Mesh(toothGeo, jawMat);
+    const tooth = new THREE.Mesh(geos.tooth, jawMat);
     tooth.position.set(Math.cos(a) * 0.48, 0.20, Math.sin(a) * 0.48);
-    g.add(tooth);
+    teethGroup.add(tooth);
   }
+  g.add(teethGroup);
 
   // Tâm cảm biến phát sáng đỏ
-  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.22, 0.09, 14), coreMat);
+  const core = new THREE.Mesh(geos.core, coreMat);
   core.position.y = 0.09;
   g.add(core);
 
-  // Vòng aura cảnh báo trên sàn (chỉ hiện cho Người Bắt)
-  const floorRing = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.94, 24), ringMat);
+  // Vòng aura cảnh báo trên sàn (chỉ hiện cho Người Bắt ở chế độ thường)
+  const floorRing = new THREE.Mesh(geos.floorRing, ringMat);
   floorRing.rotation.x = -Math.PI / 2;
   floorRing.position.y = 0.03;
   g.add(floorRing);
@@ -3277,6 +3324,6 @@ function createSeekerTrapMesh() {
   badge.position.set(0, 0.92, 0);
   g.add(badge);
 
-  g.userData = { core, coreMat, floorRing, ringMat, badge };
+  g.userData = { core, coreMat, floorRing, ringMat, badge, teethGroup, metalMat, jawMat };
   return g;
 }

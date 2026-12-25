@@ -728,9 +728,20 @@ var sunLight = null;
 function applyGraphicsQuality() {
   if (typeof renderer === 'undefined' || !renderer) return;
   const isLow = !!userSettings.lowLatency;
+  if (document.body) document.body.classList.toggle('smooth-mode', isLow);
   const isPool = (typeof currentMapId !== 'undefined' && currentMapId === 'level37');
-  const maxPr = isLow ? 1.0 : 1.5;
+  const maxPr = isLow ? 0.78 : 1.5;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
+
+  try {
+    if (typeof camera !== 'undefined' && camera) {
+      const wantFar = isLow ? 68 : 145;
+      if (camera.far !== wantFar) {
+        camera.far = wantFar;
+        camera.updateProjectionMatrix();
+      }
+    }
+  } catch (e) {}
 
   const wantShadows = isPool && !isLow;
   const shadowChanged = (renderer.shadowMap.enabled !== wantShadows) || (lastShadowEnabled !== wantShadows);
@@ -757,6 +768,28 @@ function applyGraphicsQuality() {
   if (typeof BRMaps !== 'undefined' && typeof BRMaps.setGraphicsMode === 'function') {
     BRMaps.setGraphicsMode(isLow);
   }
+
+  // Update active trap meshes & Seeker aura blending immediately when toggling Smooth Mode
+  try {
+    if (typeof trapMeshes !== 'undefined' && trapMeshes && typeof applyTrapQuality === 'function') {
+      for (const tid in trapMeshes) applyTrapQuality(trapMeshes[tid], isLow);
+    }
+  } catch (e) {}
+  try {
+    if (typeof playerMeshes !== 'undefined' && playerMeshes) {
+      for (const pid in playerMeshes) {
+        const ring = playerMeshes[pid].mesh && playerMeshes[pid].mesh.userData && playerMeshes[pid].mesh.userData.seekerAuraRing;
+        if (ring && ring.material) {
+          const wantBlend = isLow ? THREE.NormalBlending : THREE.AdditiveBlending;
+          if (ring.material.blending !== wantBlend) {
+            ring.material.blending = wantBlend;
+            ring.material.needsUpdate = true;
+          }
+          if (isLow) { ring.scale.set(1, 1, 1); ring.material.opacity = 0.55; }
+        }
+      }
+    }
+  } catch (e) {}
 
   let wg = null;
   try { if (typeof worldGroup !== 'undefined') wg = worldGroup; } catch (e) {}
@@ -4323,7 +4356,7 @@ btnJoin.addEventListener('click', () => {
     name,
     skin: myCosmetics.skin,
     hat: myCosmetics.hat,
-    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 32
+    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 33
   }, {
     onProgress: (text) => {
       setMenuLoading(true, text);
@@ -5749,15 +5782,22 @@ function animate(now) {
     renderTraps.forEach(tr => {
       activeTrapIds.add(tr.id);
       let mesh = trapMeshes[tr.id];
-      if (!mesh) { mesh = createSeekerTrapMesh(); scene.add(mesh); trapMeshes[tr.id] = mesh; }
+      if (!mesh) {
+        mesh = createSeekerTrapMesh();
+        if (typeof applyTrapQuality === 'function') applyTrapQuality(mesh, !!userSettings.lowLatency);
+        scene.add(mesh);
+        trapMeshes[tr.id] = mesh;
+      }
       mesh.visible = true;
       const trapFloorY = isPool37 ? BRMaps.getItemHeightAt(tr.x * WORLD_SCALE, tr.y * WORLD_SCALE, 'level37') : getFloorHeight3D(tr.z || 0, currentMapId);
       mesh.position.set(tr.x * WORLD_SCALE, trapFloorY, tr.y * WORLD_SCALE);
       const ud = mesh.userData;
-      const pulse = 1 + Math.sin(t * 5.2) * 0.12;
-      ud.floorRing.scale.set(pulse, pulse, 1);
-      ud.floorRing.rotation.z = t * 1.1;
-      ud.coreMat.opacity = 0.65 + Math.sin(t * 6.5) * 0.25;
+      if (!userSettings.lowLatency) {
+        const pulse = 1 + Math.sin(t * 5.2) * 0.12;
+        ud.floorRing.scale.set(pulse, pulse, 1);
+        ud.floorRing.rotation.z = t * 1.1;
+        ud.coreMat.opacity = 0.65 + Math.sin(t * 6.5) * 0.25;
+      }
     });
   }
   for (const id in trapMeshes) {
@@ -6210,7 +6250,16 @@ function animate(now) {
           sp.position.set(Math.cos(a) * d.rad, d.baseY + Math.sin(t * 2.6 + d.phase) * 0.11, Math.sin(a) * d.rad);
         });
       }
-      if (ud.seekerAuraRing) { const pulse = 1 + Math.sin(t * 6) * 0.14; ud.seekerAuraRing.scale.set(pulse, pulse, 1); ud.seekerAuraRing.material.opacity = 0.5 + Math.sin(t * 6) * 0.22; }
+      if (ud.seekerAuraRing) {
+        if (userSettings.lowLatency) {
+          ud.seekerAuraRing.scale.set(1, 1, 1);
+          ud.seekerAuraRing.material.opacity = 0.55;
+        } else {
+          const pulse = 1 + Math.sin(t * 6) * 0.14;
+          ud.seekerAuraRing.scale.set(pulse, pulse, 1);
+          ud.seekerAuraRing.material.opacity = 0.5 + Math.sin(t * 6) * 0.22;
+        }
+      }
       if (ud.stunEffectGroup) {
         const showStun = ((p.role === 'seeker' || (p.role === 'hider' && p.status === 'alive')) && p.stunTimer > 0);
         ud.stunEffectGroup.visible = showStun;
@@ -6283,6 +6332,7 @@ function animate(now) {
     }
   });
 
+  const isLowFx = !!userSettings.lowLatency;
   for (let li = 0; li < seekerRedLights.length; li++) {
     const sl = seekerRedLights[li];
     const info = (gamePhase !== 'ended') ? seekerLightList[li] : null;
@@ -6292,9 +6342,10 @@ function animate(now) {
         const lightHex = info.theme === 'sans' ? 0x1e9eff : (info.theme === 'knight' ? 0x8b6dff : 0xff1a24);
         sl.color.setHex(lightHex);
         sl.position.set(info.x * WORLD_SCALE, getFloorHeight3D(info.z || 0, currentMapId) + 1.85, info.y * WORLD_SCALE);
+        sl.distance = isLowFx ? (SEEKER_LIGHT_RANGE * 0.72) : SEEKER_LIGHT_RANGE;
         const isSpecial = (info.theme !== 'normal');
         const baseInt = (meObj && meObj.role === 'seeker') ? (isSpecial ? 1.78 : 1.45) : (isSpecial ? 4.1 : 3.4);
-        sl.intensity = (baseInt + Math.sin(t * 5.5 + li * 1.4) * 0.5) * floorScale;
+        sl.intensity = isLowFx ? (baseInt * floorScale) : ((baseInt + Math.sin(t * 5.5 + li * 1.4) * 0.5) * floorScale);
       } else {
         sl.intensity = 0;
         sl.position.set(0, -100, 0);
@@ -6343,7 +6394,7 @@ function animate(now) {
     BRMaps.renderMapPrePass(renderer, scene, camera, fpFlashlight);
   }
   renderer.render(scene, camera);
-  if (now - lastMinimapDrawMs >= 50) {
+  if (now - lastMinimapDrawMs >= (userSettings.lowLatency ? 120 : 50)) {
     lastMinimapDrawMs = now;
     drawMinimap(localPlayer.initialized ? localPlayer : null, meObj);
   }
