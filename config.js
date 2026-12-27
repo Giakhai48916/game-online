@@ -70,7 +70,7 @@ const PLAYER_RADIUS = 15;
 const PREP_DURATION = 15;
 const FINAL_MINUTE_SEC = 60;
 const XRAY_CYCLE_SEC = XRAY_ON_SEC + XRAY_OFF_SEC;
-const GAME_VERSION = 33;
+const GAME_VERSION = 37;
 const ROOM_PREFIX = 'br35-';
 
 const SKINS = [
@@ -97,7 +97,9 @@ const SKINS = [
   { id: 'magenta',   name: 'Hồng Sen',       hex: 0xec4899, css: '#ec4899' },
   { id: 'purple',    name: 'Tím Mộng',       hex: 0xa855f7, css: '#a855f7' },
   { id: 'indigo',    name: 'Tím Chàm',       hex: 0x6366f1, css: '#6366f1' },
-  { id: 'brown',     name: 'Nâu Đất',        hex: 0x78350f, css: '#78350f' }
+  { id: 'brown',     name: 'Nâu Đất',        hex: 0x78350f, css: '#78350f' },
+  { id: 'hutao3d',   name: 'Hutao 3D',       hex: 0x5c2b29, css: 'linear-gradient(135deg,#3b1d1a,#b91c1c,#f59e0b)', isModelSkin: true },
+  { id: 'nahida3d',  name: 'Nahida 3D',      hex: 0x22c55e, css: 'linear-gradient(135deg,#064e3b,#16a34a,#bef264)', isModelSkin: true }
 ];
 
 const HATS = [

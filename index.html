@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#121007" />
   <title>THE BACKROOMS 3D: Sinh Tồn 20 Người & Tủ Trang Phục</title>
-  <link rel="stylesheet" href="style.css?v=33" />
+  <link rel="stylesheet" href="style.css?v=37" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" async></script>
 </head>
@@ -19,7 +19,7 @@
     <div class="panel menu-panel">
       <div class="panel-top">
         <h1 class="title">THE BACKROOMS 3D</h1>
-        <p class="subtitle">3 BẢN ĐỒ NGẪU NHIÊN (LEVEL 0 &bull; LEVEL 36 SÂN BAY &bull; LEVEL 37 HỒ BƠI) &bull; 20 NGƯỜI &bull; 24 MÀU SKIN</p>
+        <p class="subtitle">3 BẢN ĐỒ NGẪU NHIÊN (LEVEL 0 &bull; LEVEL 36 SÂN BAY &bull; LEVEL 37 HỒ BƠI) &bull; 20 NGƯỜI &bull; 24 MÀU</p>
         <div class="top-corner-btns">
           <button id="btn-menu-bgm" type="button" class="btn-corner" title="Bật / Tắt nhạc nền">🎵</button>
           <button id="btn-menu-settings" type="button" class="btn-corner">⚙️</button>
@@ -35,8 +35,22 @@
               <div class="w-label">Màu Skin (24 Màu)</div>
               <div id="menu-skin-grid" class="skin-grid"></div>
 
-              <div class="w-label">Phụ kiện Đầu / Mặt (Cuộn thêm)</div>
-              <div id="menu-hat-grid" class="hat-grid"></div>
+              <div id="menu-hat-section">
+                <div class="w-label">Phụ kiện Đầu / Mặt (Cuộn thêm)</div>
+                <div id="menu-hat-grid" class="hat-grid"></div>
+              </div>
+
+              <div id="menu-hutao-hat-locked" class="hutao-lock-box hidden">
+                <div class="hutao-lock-badge">✦ WANGSHENG SECRET SKIN ✦</div>
+                <div class="hutao-lock-title">HUTAO 3D</div>
+                <div class="hutao-lock-sub">Đã ẩn Phụ kiện Đầu / Mặt · Chọn màu khác hoặc bấm lại nút Hutao 3D để tắt</div>
+              </div>
+
+              <div id="menu-nahida-hat-locked" class="nahida-lock-box hidden">
+                <div class="nahida-lock-badge">✦ SUMERU SECRET SKIN ✦</div>
+                <div class="nahida-lock-title">NAHIDA 3D</div>
+                <div class="nahida-lock-sub">Đã ẩn Phụ kiện Đầu / Mặt · Chọn màu khác hoặc bấm lại nút Nahida 3D để tắt</div>
+              </div>
             </div>
 
             <div id="menu-sans-locked" class="sans-lock-box hidden">
@@ -106,7 +120,19 @@
               <div id="lobby-wardrobe-custom">
                 <div class="w-label">Trang phục trong phòng</div>
                 <div id="lobby-skin-grid" class="skin-grid" style="margin-bottom:6px;"></div>
-                <div id="lobby-hat-grid" class="hat-grid"></div>
+                <div id="lobby-hat-section">
+                  <div id="lobby-hat-grid" class="hat-grid"></div>
+                </div>
+                <div id="lobby-hutao-hat-locked" class="hutao-lock-box hidden">
+                  <div class="hutao-lock-badge">✦ WANGSHENG SECRET SKIN ✦</div>
+                  <div class="hutao-lock-title">HUTAO 3D</div>
+                  <div class="hutao-lock-sub">Đã ẩn Phụ kiện Đầu / Mặt · Chọn màu khác hoặc bấm lại nút Hutao 3D để tắt</div>
+                </div>
+                <div id="lobby-nahida-hat-locked" class="nahida-lock-box hidden">
+                  <div class="nahida-lock-badge">✦ SUMERU SECRET SKIN ✦</div>
+                  <div class="nahida-lock-title">NAHIDA 3D</div>
+                  <div class="nahida-lock-sub">Đã ẩn Phụ kiện Đầu / Mặt · Chọn màu khác hoặc bấm lại nút Nahida 3D để tắt</div>
+                </div>
               </div>
 
               <div id="lobby-sans-locked" class="sans-lock-box hidden">
@@ -432,9 +458,11 @@
       <div class="slider-group">
         <div class="slider-head">
           <span>🎵 Âm lượng nhạc nền</span>
-          <strong id="val-bgm-vol">40%</strong>
+          <span class="bgm-vol-edit-wrap" title="Nhấn để nhập âm lượng chính xác (%)">
+            <input id="val-bgm-vol" class="bgm-vol-input" type="text" inputmode="decimal" maxlength="9" value="40" aria-label="Âm lượng nhạc nền (%)" /><span class="bgm-vol-pct">%</span>
+          </span>
         </div>
-        <input id="slider-bgm-vol" type="range" min="0" max="1" step="0.05" value="0.40" />
+        <input id="slider-bgm-vol" type="range" min="0" max="1" step="any" value="0.40" />
       </div>
 
       <label class="toggle-row">
@@ -454,11 +482,13 @@
     </div>
   </div>
 
-  <script src="config.js?v=33"></script>
-  <script src="net.js?v=33"></script>
-  <script src="model.js?v=33"></script>
-  <script src="poolrooms.js?v=33"></script>
-  <script src="maps.js?v=33"></script>
-  <script src="game.js?v=33"></script>
+  <script src="config.js?v=37"></script>
+  <script src="net.js?v=37"></script>
+  <script src="hutao3d.js?v=37"></script>
+  <script src="nahida3d.js?v=37"></script>
+  <script src="model.js?v=37"></script>
+  <script src="poolrooms.js?v=37"></script>
+  <script src="maps.js?v=37"></script>
+  <script src="game.js?v=37"></script>
 </body>
 </html>

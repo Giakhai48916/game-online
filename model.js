@@ -1582,12 +1582,18 @@ function buildKnightCharacterMesh(isSeeker = false, includeXray = false) {
   return root;
 }
 
-function buildCharacterMesh(skinHex, hatId, isSeeker, includeXray = false, secretChar = null) {
+function buildCharacterMesh(skinHex, hatId, isSeeker, includeXray = false, secretChar = null, skinId = null) {
   if (secretChar === 'sans' || secretChar === true) {
     return buildSansCharacterMesh(isSeeker, includeXray);
   }
   if (secretChar === 'knight') {
     return buildKnightCharacterMesh(isSeeker, includeXray);
+  }
+  if (!secretChar && skinId === 'hutao3d' && typeof BRHutao3D === 'object' && typeof BRHutao3D.createInstance === 'function') {
+    return BRHutao3D.createInstance({ isSeeker, includeXray, hatId, isPreview: !includeXray });
+  }
+  if (!secretChar && skinId === 'nahida3d' && typeof BRNahida3D === 'object' && typeof BRNahida3D.createInstance === 'function') {
+    return BRNahida3D.createInstance({ isSeeker, includeXray, hatId, isPreview: !includeXray });
   }
 
   const root = new THREE.Group();

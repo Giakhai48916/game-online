@@ -4,6 +4,90 @@ document.getElementById('lobby-rules-text').innerHTML =
 let userSettings = { touchSens: 1.0, mouseSens: 1.0, invertY: false, lowLatency: false, bgmVol: 0.40, bgmMuted: false };
 let myCosmetics = { skin: 'white', hat: 'hutao' };
 let activeSecretChar = null; // null | 'sans' | 'knight'
+let hutao3dUnlocked = false;
+let nahida3dUnlocked = false;
+let nahidaVolSep = '.';
+let lastNormalSkin = 'white';
+const HUTAO_SECRET_VOL_PCT = 67.6767;
+const NAHIDA_SECRET_VOL_PCT = 48.916;
+
+function parseBgmVolPercentText(rawText) {
+  const cleaned = String(rawText == null ? '' : rawText).trim().replace(/%/g, '').replace(/\s+/g, '').replace(/,/g, '.');
+  if (!cleaned || !/^-?\d*(?:\.\d*)?$/.test(cleaned) || cleaned === '.' || cleaned === '-') return null;
+  const num = Number(cleaned);
+  if (Number.isNaN(num) || !Number.isFinite(num)) return null;
+  return { cleaned, num };
+}
+
+function isHutaoSecretVol(rawText, pctNum) {
+  const cleaned = String(rawText == null ? '' : rawText).trim().replace(/%/g, '').replace(/\s+/g, '').replace(/,/g, '.');
+  if (cleaned === '67.6767') return true;
+  if (typeof pctNum === 'number' && !Number.isNaN(pctNum) && Math.abs(pctNum - HUTAO_SECRET_VOL_PCT) < 0.00005) return true;
+  return false;
+}
+
+function isNahidaSecretVol(rawText, pctNum) {
+  const cleaned = String(rawText == null ? '' : rawText).trim().replace(/%/g, '').replace(/\s+/g, '').replace(/,/g, '.');
+  if (cleaned === '48.916') return true;
+  if (typeof pctNum === 'number' && !Number.isNaN(pctNum) && Math.abs(pctNum - NAHIDA_SECRET_VOL_PCT) < 0.0005) return true;
+  return false;
+}
+
+function formatBgmVolInputValue(vol01) {
+  const pct = (typeof vol01 === 'number' && !Number.isNaN(vol01) ? vol01 : 0.40) * 100;
+  if (Math.abs(pct - HUTAO_SECRET_VOL_PCT) < 0.00005) return '67,6767';
+  if (Math.abs(pct - NAHIDA_SECRET_VOL_PCT) < 0.0005) return nahidaVolSep === ',' ? '48,916' : '48.916';
+  return String(Math.round(pct));
+}
+
+function playHutaoUnlockChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [587.33, 659.25, 880.0, 1174.66];
+    const now = ctx.currentTime;
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.075);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.075);
+      gain.gain.linearRampToValueAtTime(0.11, now + idx * 0.075 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.075 + 0.34);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.075);
+      osc.stop(now + idx * 0.075 + 0.38);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 800);
+  } catch (e) {}
+}
+
+function playNahidaUnlockChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99, 987.77, 1318.51];
+    const now = ctx.currentTime;
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t0 = now + idx * 0.085;
+      osc.frequency.setValueAtTime(freq, t0);
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.095, t0 + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.48);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.52);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 1050);
+  } catch (e) {}
+}
 
 function detectSecretCharFromName(rawName) {
   const n = (rawName || '').trim().toLowerCase();
@@ -37,6 +121,19 @@ try {
     if (SKINS.some(s => s.id === savedCos.skin)) myCosmetics.skin = savedCos.skin;
     if (HATS.some(h => h.id === savedCos.hat)) myCosmetics.hat = savedCos.hat;
   }
+  hutao3dUnlocked = (localStorage.getItem('br3d_hutao3d_unlocked') === '1');
+  nahida3dUnlocked = (localStorage.getItem('br3d_nahida3d_unlocked') === '1');
+  if (myCosmetics.skin === 'hutao3d' && !hutao3dUnlocked) myCosmetics.skin = 'white';
+  if (myCosmetics.skin === 'nahida3d' && !nahida3dUnlocked) myCosmetics.skin = 'white';
+  if (myCosmetics.skin !== 'hutao3d' && !isHutaoSecretVol('', userSettings.bgmVol * 100)) {
+    hutao3dUnlocked = false;
+    try { localStorage.removeItem('br3d_hutao3d_unlocked'); } catch (err) {}
+  }
+  if (myCosmetics.skin !== 'nahida3d' && !isNahidaSecretVol('', userSettings.bgmVol * 100)) {
+    nahida3dUnlocked = false;
+    try { localStorage.removeItem('br3d_nahida3d_unlocked'); } catch (err) {}
+  }
+  if (myCosmetics.skin && myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'nahida3d') lastNormalSkin = myCosmetics.skin;
   const savedName = localStorage.getItem('br3d_name');
   if (savedName) {
     document.getElementById('player-name').value = savedName;
@@ -135,6 +232,7 @@ function createPreloadedSound(url) {
       if (s.buf) return;
       if (s.raw) { decodeIfReady(); return; }
       if (s.fetching) return;
+      if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') return;
       s.fetching = true;
       fetch(s.url)
         .then(res => {
@@ -597,18 +695,18 @@ function createPreviewBox(canvasId, w, h) {
   ren.setSize(w, h, false);
   const sc = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(36, w / h, 0.1, 20);
-  cam.position.set(0, 1.02, 3.22);
-  cam.lookAt(0, 0.90, 0);
+  cam.position.set(0, 0.98, 3.30);
+  cam.lookAt(0, 0.88, 0);
 
-  // Ánh sáng Studio cân bằng tương phản cao (không cháy trắng, nổi rõ khối hốc mắt, gò má & nếp áo)
-  sc.add(new THREE.HemisphereLight(0xfff9ee, 0x232940, 0.62));
-  const keyLight = new THREE.DirectionalLight(0xfff5e4, 0.78);
+  // Ánh sáng Studio anime ấm cân bằng (không bóng xám lạnh dưới cằm/gối, không cháy trắng)
+  sc.add(new THREE.HemisphereLight(0xfff8ee, 0x3b2f2f, 0.72));
+  const keyLight = new THREE.DirectionalLight(0xfff4e0, 0.82);
   keyLight.position.set(2.6, 3.8, 3.4);
   sc.add(keyLight);
-  const rimLight = new THREE.DirectionalLight(0x88ccff, 0.52);
+  const rimLight = new THREE.DirectionalLight(0xa8d4ff, 0.42);
   rimLight.position.set(-2.8, 2.4, -2.6);
   sc.add(rimLight);
-  const frontFill = new THREE.DirectionalLight(0xeef4ff, 0.18);
+  const frontFill = new THREE.DirectionalLight(0xfff2e6, 0.28);
   frontFill.position.set(-0.6, 0.5, 3.2);
   sc.add(frontFill);
 
@@ -626,11 +724,25 @@ function createPreviewBox(canvasId, w, h) {
 const menuPreview = createPreviewBox('preview-3d-canvas', 116, 148);
 const lobbyPreview = createPreviewBox('lobby-3d-canvas', 116, 148);
 
+function disposeCharacterMesh(mesh) {
+  if (!mesh) return;
+  if (mesh.userData && mesh.userData.totemAuraGroup) disposeObject3D(mesh.userData.totemAuraGroup);
+  if (mesh.userData && mesh.userData.isHutao3D && typeof BRHutao3D === 'object' && typeof BRHutao3D.disposeInstance === 'function') {
+    try { BRHutao3D.disposeInstance(mesh); } catch (e) { console.warn('[disposeCharacterMesh]', e); }
+  }
+  if (mesh.userData && mesh.userData.isNahida3D && typeof BRNahida3D === 'object' && typeof BRNahida3D.disposeInstance === 'function') {
+    try { BRNahida3D.disposeInstance(mesh); } catch (e) { console.warn('[disposeCharacterMesh]', e); }
+  }
+}
+
 function refreshPreviewModels() {
   const hex = getSkinInfo(myCosmetics.skin).hex;
   [menuPreview, lobbyPreview].forEach(box => {
-    if (box.char) box.sc.remove(box.char);
-    box.char = buildCharacterMesh(hex, myCosmetics.hat, false, false, activeSecretChar);
+    if (box.char) {
+      box.sc.remove(box.char);
+      disposeCharacterMesh(box.char);
+    }
+    box.char = buildCharacterMesh(hex, myCosmetics.hat, false, false, activeSecretChar, myCosmetics.skin);
     box.char.rotation.y = box.angle;
     box.sc.add(box.char);
   });
@@ -640,16 +752,27 @@ function updateWardrobeLockUI() {
   const isSans = (activeSecretChar === 'sans');
   const isKnight = (activeSecretChar === 'knight');
   const locked = isSans || isKnight;
+  const isHutao = (!locked && myCosmetics.skin === 'hutao3d');
+  const isNahida = (!locked && myCosmetics.skin === 'nahida3d');
+  const isModelSkinActive = isHutao || isNahida;
   ['menu', 'lobby'].forEach(prefix => {
     const box = document.getElementById(`${prefix}-wardrobe-box`);
     const customEl = document.getElementById(`${prefix}-wardrobe-custom`);
+    const hatSectionEl = document.getElementById(`${prefix}-hat-section`);
+    const hutaoLockEl = document.getElementById(`${prefix}-hutao-hat-locked`);
+    const nahidaLockEl = document.getElementById(`${prefix}-nahida-hat-locked`);
     const sansLockEl = document.getElementById(`${prefix}-sans-locked`);
     const knightLockEl = document.getElementById(`${prefix}-knight-locked`);
     if (box) {
       box.classList.toggle('sans-locked-theme', isSans);
       box.classList.toggle('knight-locked-theme', isKnight);
+      box.classList.toggle('hutao-locked-theme', isHutao);
+      box.classList.toggle('nahida-locked-theme', isNahida);
     }
     if (customEl) customEl.classList.toggle('hidden', locked);
+    if (hatSectionEl) hatSectionEl.classList.toggle('hidden', isModelSkinActive);
+    if (hutaoLockEl) hutaoLockEl.classList.toggle('hidden', !isHutao);
+    if (nahidaLockEl) nahidaLockEl.classList.toggle('hidden', !isNahida);
     if (sansLockEl) sansLockEl.classList.toggle('hidden', !isSans);
     if (knightLockEl) knightLockEl.classList.toggle('hidden', !isKnight);
   });
@@ -669,18 +792,119 @@ function setSecretCharState(newSecret, playSound = false) {
   }
 }
 
+function relockHutao3DSecret() {
+  hutao3dUnlocked = false;
+  try { localStorage.removeItem('br3d_hutao3d_unlocked'); } catch (e) {}
+}
+
+function relockNahida3DSecret() {
+  nahida3dUnlocked = false;
+  try { localStorage.removeItem('br3d_nahida3d_unlocked'); } catch (e) {}
+}
+
+function syncSecretSkinLocksOnVolumeChange() {
+  let changed = false;
+  if (hutao3dUnlocked && myCosmetics.skin !== 'hutao3d' && !isHutaoSecretVol('', userSettings.bgmVol * 100)) {
+    relockHutao3DSecret();
+    changed = true;
+  }
+  if (nahida3dUnlocked && myCosmetics.skin !== 'nahida3d' && !isNahidaSecretVol('', userSettings.bgmVol * 100)) {
+    relockNahida3DSecret();
+    changed = true;
+  }
+  if (changed) renderWardrobeUI();
+}
+
+function unlockHutao3DSecret(autoEquip = true) {
+  const wasUnlocked = hutao3dUnlocked;
+  const wasEquipped = (myCosmetics.skin === 'hutao3d');
+  hutao3dUnlocked = true;
+  try { localStorage.setItem('br3d_hutao3d_unlocked', '1'); } catch (e) {}
+  if (autoEquip && !activeSecretChar) {
+    if (myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'nahida3d') lastNormalSkin = myCosmetics.skin;
+    myCosmetics.skin = 'hutao3d';
+    persistCosmetics();
+  }
+  if (!isNahidaSecretVol('', userSettings.bgmVol * 100) && myCosmetics.skin !== 'nahida3d') {
+    relockNahida3DSecret();
+  }
+  renderWardrobeUI();
+  refreshPreviewModels();
+  syncMyCosmeticsToRoom();
+  if (!wasUnlocked || (autoEquip && !wasEquipped)) {
+    playHutaoUnlockChime();
+    if (typeof showToast === 'function') showToast('🌸 Đã mở khóa Skin bí mật: HUTAO 3D!', 'info');
+  }
+}
+
+function unlockNahida3DSecret(autoEquip = true) {
+  const wasUnlocked = nahida3dUnlocked;
+  const wasEquipped = (myCosmetics.skin === 'nahida3d');
+  nahida3dUnlocked = true;
+  try { localStorage.setItem('br3d_nahida3d_unlocked', '1'); } catch (e) {}
+  if (autoEquip && !activeSecretChar) {
+    if (myCosmetics.skin !== 'nahida3d' && myCosmetics.skin !== 'hutao3d') lastNormalSkin = myCosmetics.skin;
+    myCosmetics.skin = 'nahida3d';
+    persistCosmetics();
+  }
+  if (!isHutaoSecretVol('', userSettings.bgmVol * 100) && myCosmetics.skin !== 'hutao3d') {
+    relockHutao3DSecret();
+  }
+  renderWardrobeUI();
+  refreshPreviewModels();
+  syncMyCosmeticsToRoom();
+  if (!wasUnlocked || (autoEquip && !wasEquipped)) {
+    playNahidaUnlockChime();
+    if (typeof showToast === 'function') showToast('🌿 Đã mở khóa Skin bí mật: NAHIDA 3D!', 'info');
+  }
+}
+
 function renderWardrobeUI() {
   ['menu-skin-grid', 'lobby-skin-grid'].forEach(gid => {
     const box = document.getElementById(gid);
     box.innerHTML = '';
     SKINS.forEach(s => {
+      if (s.id === 'hutao3d' && !hutao3dUnlocked) return;
+      if (s.id === 'nahida3d' && !nahida3dUnlocked) return;
       const btn = document.createElement('button');
       btn.type = 'button'; btn.title = s.name;
-      btn.className = 'skin-dot' + (myCosmetics.skin === s.id ? ' selected' : '');
-      btn.style.backgroundColor = s.css;
+      if (s.isModelSkin) {
+        btn.className = 'skin-model-btn' + (myCosmetics.skin === s.id ? ' selected' : '');
+        btn.dataset.skinId = s.id;
+        btn.style.background = s.css;
+        const icon = s.id === 'nahida3d' ? '🌿' : '🌸';
+        btn.innerHTML = `<span class="skin-model-name">${icon} ${escapeHtml(s.name)}</span><span class="skin-model-badge">3D</span>`;
+      } else {
+        btn.className = 'skin-dot' + (myCosmetics.skin === s.id ? ' selected' : '');
+        btn.dataset.skinId = s.id;
+        btn.style.background = s.css;
+      }
       btn.addEventListener('click', () => {
         if (activeSecretChar) return;
-        myCosmetics.skin = s.id;
+        if (s.id === 'hutao3d') {
+          if (myCosmetics.skin === 'hutao3d') {
+            myCosmetics.skin = (lastNormalSkin && lastNormalSkin !== 'hutao3d' && lastNormalSkin !== 'nahida3d') ? lastNormalSkin : 'white';
+            relockHutao3DSecret();
+          } else {
+            if (myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'nahida3d') lastNormalSkin = myCosmetics.skin;
+            myCosmetics.skin = 'hutao3d';
+            if (!isNahidaSecretVol('', userSettings.bgmVol * 100)) relockNahida3DSecret();
+          }
+        } else if (s.id === 'nahida3d') {
+          if (myCosmetics.skin === 'nahida3d') {
+            myCosmetics.skin = (lastNormalSkin && lastNormalSkin !== 'hutao3d' && lastNormalSkin !== 'nahida3d') ? lastNormalSkin : 'white';
+            relockNahida3DSecret();
+          } else {
+            if (myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'nahida3d') lastNormalSkin = myCosmetics.skin;
+            myCosmetics.skin = 'nahida3d';
+            if (!isHutaoSecretVol('', userSettings.bgmVol * 100)) relockHutao3DSecret();
+          }
+        } else {
+          lastNormalSkin = s.id;
+          myCosmetics.skin = s.id;
+          if (!isHutaoSecretVol('', userSettings.bgmVol * 100)) relockHutao3DSecret();
+          if (!isNahidaSecretVol('', userSettings.bgmVol * 100)) relockNahida3DSecret();
+        }
         persistCosmetics();
         renderWardrobeUI(); refreshPreviewModels(); syncMyCosmeticsToRoom();
       });
@@ -819,7 +1043,7 @@ function syncSettingsUI() {
   valTouchSens.textContent = userSettings.touchSens.toFixed(2) + 'x';
   valMouseSens.textContent = userSettings.mouseSens.toFixed(2) + 'x';
   if (sliderBgmVol) sliderBgmVol.value = userSettings.bgmVol;
-  if (valBgmVol) valBgmVol.textContent = Math.round(userSettings.bgmVol * 100) + '%';
+  if (valBgmVol) valBgmVol.value = formatBgmVolInputValue(userSettings.bgmVol);
   chkInvertY.checked = userSettings.invertY;
   if (chkLowLatency) chkLowLatency.checked = userSettings.lowLatency;
   applyBgmVolume();
@@ -864,21 +1088,64 @@ if (chkLowLatency) {
     persistSettings();
   });
 }
+function applyBgmPlaybackState() {
+  if (userSettings.bgmVol <= 0.001) {
+    try { bgmAudio.pause(); } catch (e) {}
+    try { lobbyBgmAudio.pause(); } catch (e) {}
+  } else if (gameBgmShouldPlay && bgmAudio.paused) {
+    startGameBgm(false);
+  } else if (lobbyBgmShouldPlay && !gameBgmShouldPlay && lobbyBgmAudio.paused) {
+    startLobbyBgm(false);
+  }
+}
 if (sliderBgmVol) {
   sliderBgmVol.addEventListener('input', () => {
-    userSettings.bgmVol = Number(sliderBgmVol.value);
+    const pct = Math.round(Number(sliderBgmVol.value) * 100);
+    userSettings.bgmVol = Math.max(0, Math.min(1, pct / 100));
     if (userSettings.bgmVol > 0) userSettings.bgmMuted = false;
-    if (valBgmVol) valBgmVol.textContent = Math.round(userSettings.bgmVol * 100) + '%';
+    if (valBgmVol) valBgmVol.value = String(pct);
     applyBgmVolume();
-    if (userSettings.bgmVol <= 0.001) {
-      try { bgmAudio.pause(); } catch (e) {}
-      try { lobbyBgmAudio.pause(); } catch (e) {}
-    } else if (gameBgmShouldPlay && bgmAudio.paused) {
-      startGameBgm(false);
-    } else if (lobbyBgmShouldPlay && !gameBgmShouldPlay && lobbyBgmAudio.paused) {
-      startLobbyBgm(false);
-    }
+    applyBgmPlaybackState();
+    syncSecretSkinLocksOnVolumeChange();
     persistSettings();
+  });
+}
+if (valBgmVol) {
+  valBgmVol.addEventListener('input', () => {
+    const raw = valBgmVol.value;
+    const parsed = parseBgmVolPercentText(raw);
+    if (!parsed) return;
+    if (parsed.num >= 0 && parsed.num <= 100) {
+      userSettings.bgmVol = Math.max(0, Math.min(1, parsed.num / 100));
+      if (userSettings.bgmVol > 0) userSettings.bgmMuted = false;
+      if (sliderBgmVol) sliderBgmVol.value = userSettings.bgmVol;
+      applyBgmVolume();
+      applyBgmPlaybackState();
+      persistSettings();
+      if (isHutaoSecretVol(raw, parsed.num)) {
+        unlockHutao3DSecret(true);
+      } else if (isNahidaSecretVol(raw, parsed.num)) {
+        nahidaVolSep = String(raw).includes(',') ? ',' : '.';
+        unlockNahida3DSecret(true);
+      } else {
+        syncSecretSkinLocksOnVolumeChange();
+      }
+    }
+  });
+  valBgmVol.addEventListener('blur', () => {
+    valBgmVol.value = formatBgmVolInputValue(userSettings.bgmVol);
+  });
+  valBgmVol.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (isHutaoSecretVol(valBgmVol.value, userSettings.bgmVol * 100)) {
+        unlockHutao3DSecret(true);
+      } else if (isNahidaSecretVol(valBgmVol.value, userSettings.bgmVol * 100)) {
+        nahidaVolSep = String(valBgmVol.value).includes(',') ? ',' : '.';
+        unlockNahida3DSecret(true);
+      }
+      valBgmVol.blur();
+    }
   });
 }
 function toggleBgmMute(e) {
@@ -886,7 +1153,7 @@ function toggleBgmMute(e) {
   userSettings.bgmMuted = !userSettings.bgmMuted;
   if (!userSettings.bgmMuted && userSettings.bgmVol <= 0.001) userSettings.bgmVol = 0.40;
   if (sliderBgmVol) sliderBgmVol.value = userSettings.bgmVol;
-  if (valBgmVol) valBgmVol.textContent = Math.round(userSettings.bgmVol * 100) + '%';
+  if (valBgmVol) valBgmVol.value = formatBgmVolInputValue(userSettings.bgmVol);
   applyBgmVolume();
   if (userSettings.bgmMuted) {
     try { bgmAudio.pause(); } catch (err) {}
@@ -916,6 +1183,7 @@ document.getElementById('btn-reset-settings').addEventListener('click', () => {
   applyGraphicsQuality();
   if (typeof resize3D === 'function') resize3D();
   syncSettingsUI();
+  syncSecretSkinLocksOnVolumeChange();
   if (gameBgmShouldPlay && bgmAudio.paused) startGameBgm(false);
   else if (lobbyBgmShouldPlay && !gameBgmShouldPlay && lobbyBgmAudio.paused) startLobbyBgm(false);
   persistSettings();
@@ -1904,11 +2172,11 @@ function syncPlayerMesh3D(p) {
   const needRebuild = !existing || existing.skin !== p.skin || existing.hat !== p.hat || existing.role !== p.role || existing.secretChar !== secChar;
   if (needRebuild) {
     if (existing) {
-      if (existing.mesh.userData && existing.mesh.userData.totemAuraGroup) disposeObject3D(existing.mesh.userData.totemAuraGroup);
+      disposeCharacterMesh(existing.mesh);
       disposeNameTag(existing.nameTag);
       scene.remove(existing.mesh);
     }
-    const charMesh = buildCharacterMesh(getSkinInfo(p.skin).hex, p.hat, p.role === 'seeker', true, secChar);
+    const charMesh = buildCharacterMesh(getSkinInfo(p.skin).hex, p.hat, p.role === 'seeker', true, secChar, p.skin);
     charMesh.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(charMesh);
     playerMeshes[p.id] = { mesh: charMesh, skin: p.skin, hat: p.hat, role: p.role, secretChar: secChar, tagKey: '', nameTag: null };
@@ -3878,7 +4146,8 @@ function handleClientPacket(data) {
       const isSecretPlayer = !!(p.secretChar || p.sansActive || p.knightActive);
       const sk = getSkinInfo(p.skin);
       const hatObj = HATS.find(h => h.id === p.hat);
-      const hatLabel = (!isSecretPlayer && hatObj && hatObj.id !== 'none') ? ` · ${hatObj.name}` : '';
+      const hideHatLabel = isSecretPlayer || p.skin === 'hutao3d' || p.skin === 'nahida3d';
+      const hatLabel = (!hideHatLabel && hatObj && hatObj.id !== 'none') ? ` · ${hatObj.name}` : '';
       let badge = '';
       if (p.id === data.hostId) badge = '<span class="host-badge">★ Chủ phòng</span>';
       else if (p.isBot) badge = '<span class="bot-badge">BOT</span>';
@@ -3908,7 +4177,7 @@ function handleClientPacket(data) {
     rebuildBackroomsWorld3D(activeMapGrid, currentMapId, currentMapSeed);
     if (!isHost) computeMapNavigationData(activeMapGrid, activeMapGridUpper, activeMapStairs, activeMapPropColliders);
     for (const id in playerMeshes) {
-      if (playerMeshes[id].mesh.userData && playerMeshes[id].mesh.userData.totemAuraGroup) disposeObject3D(playerMeshes[id].mesh.userData.totemAuraGroup);
+      disposeCharacterMesh(playerMeshes[id].mesh);
       disposeNameTag(playerMeshes[id].nameTag); scene.remove(playerMeshes[id].mesh); delete playerMeshes[id];
     }
     for (const id in groundItemMeshes) { scene.remove(groundItemMeshes[id]); delete groundItemMeshes[id]; }
@@ -4356,7 +4625,7 @@ btnJoin.addEventListener('click', () => {
     name,
     skin: myCosmetics.skin,
     hat: myCosmetics.hat,
-    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 33
+    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 37
   }, {
     onProgress: (text) => {
       setMenuLoading(true, text);
@@ -4415,7 +4684,8 @@ document.getElementById('btn-copy-code').addEventListener('click', () => {
 document.getElementById('btn-add-bot').addEventListener('click', () => {
   if (!isHost || !hostRoom || Object.keys(hostRoom.players).length >= MAX_PLAYERS) return;
   botCounter++;
-  hostRoom.players['bot-' + botCounter] = createPlayerObj('bot-' + botCounter, 'Bot ' + botCounter, { skin: SKINS[Math.floor(Math.random() * SKINS.length)].id, hat: HATS[Math.floor(Math.random() * HATS.length)].id }, true);
+  const botSkins = SKINS.filter(s => !s.isModelSkin);
+  hostRoom.players['bot-' + botCounter] = createPlayerObj('bot-' + botCounter, 'Bot ' + botCounter, { skin: botSkins[Math.floor(Math.random() * botSkins.length)].id, hat: HATS[Math.floor(Math.random() * HATS.length)].id }, true);
   hostEmitLobby();
 });
 document.getElementById('btn-clear-bots').addEventListener('click', () => {
@@ -5598,20 +5868,39 @@ function animate(now) {
 
   const activeBox = menuScreen.classList.contains('active') ? menuPreview : (lobbyScreen.classList.contains('active') ? lobbyPreview : null);
   if (activeBox && activeBox.char) {
-    if (!activeBox.dragging) activeBox.angle += 0.008;
+    const prevAngle = (typeof activeBox.prevAngle === 'number') ? activeBox.prevAngle : activeBox.angle;
+    if (!activeBox.dragging) activeBox.angle += dt * 0.48;
+    const previewYawVel = dt > 0.0001 ? Math.max(-8, Math.min(8, (activeBox.angle - prevAngle) / dt)) : 0;
+    activeBox.prevAngle = activeBox.angle;
     activeBox.char.rotation.y = activeBox.angle;
-    activeBox.char.position.y = Math.sin(t * 2.5) * 0.04;
-    if (activeBox.char.userData.spinWheel) activeBox.char.userData.spinWheel.rotation.z += dt * 1.1;
-    if (activeBox.char.userData.sansEyeGlow) {
-      const s = 0.22 + Math.sin(t * 5.0) * 0.03;
-      activeBox.char.userData.sansEyeGlow.scale.set(s, s, 1);
-    }
-    if (activeBox.char.userData.knightSoulGroup) {
-      activeBox.char.userData.knightSoulGroup.children.forEach(sp => {
-        const d = sp.userData;
-        const a = d.baseAng + t * 0.9;
-        sp.position.set(Math.cos(a) * d.rad, d.baseY + Math.sin(t * 2.2 + d.phase) * 0.09, Math.sin(a) * d.rad);
+    const activeUd = activeBox.char.userData;
+    const isPreviewHutao = !!(activeUd && activeUd.isHutao3D && typeof BRHutao3D === 'object' && typeof BRHutao3D.updateInstance === 'function');
+    const isPreviewNahida = !!(activeUd && activeUd.isNahida3D && typeof BRNahida3D === 'object' && typeof BRNahida3D.updateInstance === 'function');
+    if (isPreviewHutao || isPreviewNahida) {
+      activeBox.char.position.y = 0;
+      const modelApi = isPreviewNahida ? BRNahida3D : BRHutao3D;
+      modelApi.updateInstance(activeBox.char, dt, t, {
+        moving: false,
+        speed: 0,
+        yaw: activeBox.angle,
+        yawVel: activeBox.dragging ? previewYawVel : 0.48,
+        isPreview: true,
+        lowGraphics: !!userSettings.lowLatency
       });
+    } else {
+      activeBox.char.position.y = Math.sin(t * 2.5) * 0.04;
+      if (activeBox.char.userData.spinWheel) activeBox.char.userData.spinWheel.rotation.z += dt * 1.1;
+      if (activeBox.char.userData.sansEyeGlow) {
+        const s = 0.22 + Math.sin(t * 5.0) * 0.03;
+        activeBox.char.userData.sansEyeGlow.scale.set(s, s, 1);
+      }
+      if (activeBox.char.userData.knightSoulGroup) {
+        activeBox.char.userData.knightSoulGroup.children.forEach(sp => {
+          const d = sp.userData;
+          const a = d.baseAng + t * 0.9;
+          sp.position.set(Math.cos(a) * d.rad, d.baseY + Math.sin(t * 2.2 + d.phase) * 0.09, Math.sin(a) * d.rad);
+        });
+      }
     }
     activeBox.ren.render(activeBox.sc, activeBox.cam);
     return;
@@ -6325,7 +6614,42 @@ function animate(now) {
         }
       }
 
-      if (p.moving) {
+      const isModelHutao = !!(ud.isHutao3D && typeof BRHutao3D === 'object' && typeof BRHutao3D.updateInstance === 'function');
+      const isModelNahida = !!(ud.isNahida3D && typeof BRNahida3D === 'object' && typeof BRNahida3D.updateInstance === 'function');
+      if (isModelHutao || isModelNahida) {
+        let animSpeed = 0;
+        let animYawVel = 0;
+        if (typeof sp._prevAnimX === 'number' && typeof sp._prevAnimY === 'number' && typeof sp._prevAnimYaw === 'number' && sp._prevAnimTpSeq === p.tpSeq) {
+          const dx = sp.x - sp._prevAnimX;
+          const dy = sp.y - sp._prevAnimY;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 180 && dt > 0.0001) {
+            animSpeed = dist / dt;
+            let dYaw = sp.yaw - sp._prevAnimYaw;
+            while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+            while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+            animYawVel = Math.max(-10, Math.min(10, dYaw / dt));
+          }
+        } else if (p.moving) {
+          animSpeed = Math.hypot(sp.vx || p.vx || 0, sp.vy || p.vy || 0);
+        }
+        sp._prevAnimX = sp.x;
+        sp._prevAnimY = sp.y;
+        sp._prevAnimYaw = sp.yaw;
+        sp._prevAnimTpSeq = p.tpSeq;
+        const fallbackSpeed = Math.hypot(sp.vx || p.vx || 0, sp.vy || p.vy || 0);
+        const effSpeed = Math.max(animSpeed, p.moving ? fallbackSpeed : 0);
+        const modelApi = isModelNahida ? BRNahida3D : BRHutao3D;
+        modelApi.updateInstance(entry.mesh, dt, t, {
+          moving: !!(p.moving || effSpeed > 18),
+          speed: effSpeed,
+          yaw: sp.yaw,
+          yawVel: animYawVel,
+          isPreview: false,
+          isSeeker: p.role === 'seeker',
+          lowGraphics: !!userSettings.lowLatency
+        });
+      } else if (p.moving) {
         ud.bodyGroup.position.y = Math.abs(Math.sin(t * 13)) * 0.12; ud.bodyGroup.rotation.z = Math.sin(t * 13) * 0.08;
         ud.leftLeg.rotation.x = Math.sin(t * 13) * 0.45; ud.rightLeg.rotation.x = -Math.sin(t * 13) * 0.45;
       } else { ud.bodyGroup.position.y = 0; ud.bodyGroup.rotation.z = 0; ud.leftLeg.rotation.x = 0; ud.rightLeg.rotation.x = 0; }
@@ -6357,7 +6681,7 @@ function animate(now) {
   }
 
   for (const id in playerMeshes) if (!activePlayerIds.has(id)) {
-    if (playerMeshes[id].mesh.userData && playerMeshes[id].mesh.userData.totemAuraGroup) disposeObject3D(playerMeshes[id].mesh.userData.totemAuraGroup);
+    disposeCharacterMesh(playerMeshes[id].mesh);
     disposeNameTag(playerMeshes[id].nameTag); scene.remove(playerMeshes[id].mesh); delete playerMeshes[id];
   }
 
