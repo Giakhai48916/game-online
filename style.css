@@ -319,6 +319,49 @@ html, body {
   font-weight: 600;
 }
 
+.wardrobe-box.spiderman-locked-theme {
+  background: linear-gradient(160deg, #1f090d 0%, #0d1a38 100%);
+  border-color: #ef4444;
+  box-shadow: 0 0 18px rgba(220, 38, 38, 0.34), 0 0 10px rgba(37, 99, 235, 0.28), inset 0 0 12px rgba(59, 130, 246, 0.12);
+}
+
+.spiderman-lock-box {
+  border: 1.5px solid #ef4444;
+  background: radial-gradient(circle at top right, rgba(29, 78, 216, 0.34), rgba(32, 8, 12, 0.94) 72%);
+  border-radius: 8px;
+  padding: 7px 9px;
+  margin-top: 2px;
+  text-align: left;
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 0 12px rgba(239, 68, 68, 0.18);
+  animation: hutaoSealIn 0.24s ease-out;
+}
+
+.spiderman-lock-badge {
+  font-size: 0.56rem;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  color: #93c5fd;
+  margin-bottom: 2px;
+}
+
+.spiderman-lock-title {
+  font-size: 0.88rem;
+  font-weight: 900;
+  letter-spacing: 1.5px;
+  color: #fef2f2;
+  text-shadow: 0 0 8px rgba(239, 68, 68, 0.72), 1px 0 rgba(37, 99, 235, 0.9);
+  margin-bottom: 2px;
+}
+
+.spiderman-lock-sub {
+  font-size: 0.64rem;
+  line-height: 1.3;
+  color: #dbeafe;
+  font-weight: 600;
+}
+
 .skin-model-btn {
   grid-column: 1 / -1;
   display: flex;
@@ -383,6 +426,24 @@ html, body {
   background: rgba(6, 30, 22, 0.78);
   border-color: #a3e635;
   color: #ecfccb;
+}
+.skin-model-btn[data-skin-id="spiderman3d"] {
+  border-color: #ef4444;
+  color: #fef2f2;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.42), inset 0 1px 0 rgba(191, 219, 254, 0.35);
+}
+.skin-model-btn[data-skin-id="spiderman3d"]:hover {
+  border-color: #93c5fd;
+  box-shadow: 0 0 12px rgba(59, 130, 246, 0.62), 0 0 8px rgba(220, 38, 38, 0.55), inset 0 1px 0 rgba(219, 234, 254, 0.5);
+}
+.skin-model-btn[data-skin-id="spiderman3d"].selected {
+  border-color: #60a5fa;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.92), 0 0 8px rgba(37, 99, 235, 0.88), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+.skin-model-btn[data-skin-id="spiderman3d"] .skin-model-badge {
+  background: rgba(15, 23, 56, 0.82);
+  border-color: #60a5fa;
+  color: #dbeafe;
 }
 
 .hat-grid {
@@ -1576,6 +1637,151 @@ input[type="range"] { width: 100%; accent-color: #e3c852; height: 24px; cursor: 
 }
 #stun-overlay.trap-stun .stun-sub {
   color: #fda4af;
+}
+
+/* Hiệu ứng bị trói tơ nhện của Spider-Man */
+#stun-overlay.web-stun {
+  box-shadow: inset 0 0 115px rgba(241, 245, 249, 0.85), inset 0 0 38px rgba(148, 163, 184, 0.72);
+  animation: webStunPulse 0.5s infinite alternate;
+}
+@keyframes webStunPulse {
+  from { box-shadow: inset 0 0 82px rgba(226, 232, 240, 0.72), inset 0 0 26px rgba(255, 255, 255, 0.42); }
+  to { box-shadow: inset 0 0 130px rgba(248, 250, 252, 0.94), inset 0 0 42px rgba(203, 213, 225, 0.78); }
+}
+#stun-overlay.web-stun .stun-banner {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: #f1f5f9;
+  box-shadow: 0 0 26px rgba(226, 232, 240, 0.88);
+}
+#stun-overlay.web-stun .stun-title {
+  color: #f8fafc;
+  text-shadow: 0 0 12px #e2e8f0;
+}
+#stun-overlay.web-stun .stun-sub {
+  color: #e2e8f0;
+}
+
+/* HUD, Prompt & Nút Mobile cho kỹ năng Spider-Man */
+#hud-webshot-badge {
+  background: rgba(30, 14, 18, 0.94);
+  border-color: #e2e8f0;
+  color: #f1f5f9;
+}
+#hud-webshot-badge.ready {
+  background: linear-gradient(135deg, #991b1b, #dc2626, #f8fafc);
+  border-color: #ffffff;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(248, 250, 252, 0.88);
+}
+#hud-webpull-badge {
+  background: rgba(12, 24, 52, 0.94);
+  border-color: #93c5fd;
+  color: #e0f2fe;
+}
+#hud-webpull-badge.ready {
+  background: linear-gradient(135deg, #1d4ed8, #2563eb, #e2e8f0);
+  border-color: #ffffff;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(147, 197, 253, 0.92);
+}
+#webshot-prompt {
+  background: linear-gradient(135deg, #7f1d1d, #dc2626);
+  border: 1.5px solid #f8fafc;
+  color: #f8fafc;
+  box-shadow: 0 0 20px rgba(248, 250, 252, 0.78);
+}
+#webpull-prompt {
+  background: linear-gradient(135deg, #1e3a8a, #2563eb);
+  border: 1.5px solid #e2e8f0;
+  color: #f8fafc;
+  box-shadow: 0 0 20px rgba(147, 197, 253, 0.86);
+}
+#btn-mobile-web {
+  position: fixed;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  right: calc(18px + env(safe-area-inset-right));
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  border: 3px solid #f8fafc;
+  background: radial-gradient(circle, #dc2626 0%, #7f1d1d 68%, #1f0a0d 100%);
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 900;
+  pointer-events: auto;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+  opacity: 0.48;
+  transition: transform 0.08s, opacity 0.15s, box-shadow 0.15s;
+  line-height: 1.15;
+}
+#btn-mobile-web.ready {
+  opacity: 1;
+  box-shadow: 0 0 26px rgba(248, 250, 252, 0.95), 0 0 14px rgba(220, 38, 38, 0.85);
+}
+#btn-mobile-web:active { transform: scale(0.9); }
+#btn-mobile-web.as-hider {
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  right: calc(108px + env(safe-area-inset-right));
+  width: 74px;
+  height: 74px;
+  font-size: 0.82rem;
+}
+#btn-mobile-webpull {
+  position: fixed;
+  bottom: calc(28px + env(safe-area-inset-bottom));
+  right: calc(112px + env(safe-area-inset-right));
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 3px solid #e2e8f0;
+  background: radial-gradient(circle, #2563eb 0%, #1e3a8a 68%, #0f172a 100%);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 900;
+  pointer-events: auto;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+  opacity: 0.48;
+  transition: transform 0.08s, opacity 0.15s, box-shadow 0.15s;
+  line-height: 1.12;
+}
+#btn-mobile-webpull.ready {
+  opacity: 1;
+  box-shadow: 0 0 24px rgba(147, 197, 253, 0.96), 0 0 10px rgba(255, 255, 255, 0.82);
+}
+#btn-mobile-webpull:active { transform: scale(0.9); }
+@media (max-height: 520px) and (orientation: landscape) {
+  #btn-mobile-web {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    right: calc(16px + env(safe-area-inset-right));
+    width: 72px; height: 72px; font-size: 0.8rem;
+  }
+  #btn-mobile-web.as-hider {
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    right: calc(96px + env(safe-area-inset-right));
+    width: 66px; height: 66px; font-size: 0.76rem;
+  }
+  #btn-mobile-webpull {
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    right: calc(98px + env(safe-area-inset-right));
+    width: 64px; height: 64px; font-size: 0.68rem;
+  }
+}
+@media (min-width: 768px) and (min-height: 600px) {
+  #btn-mobile-web {
+    bottom: calc(32px + env(safe-area-inset-bottom));
+    right: calc(30px + env(safe-area-inset-right));
+    width: 96px; height: 96px; font-size: 0.98rem;
+  }
+  #btn-mobile-web.as-hider {
+    bottom: calc(38px + env(safe-area-inset-bottom));
+    right: calc(140px + env(safe-area-inset-right));
+    width: 86px; height: 86px; font-size: 0.92rem;
+  }
+  #btn-mobile-webpull {
+    bottom: calc(40px + env(safe-area-inset-bottom));
+    right: calc(142px + env(safe-area-inset-right));
+    width: 82px; height: 82px; font-size: 0.82rem;
+  }
 }
 
 /* Các biến thể màu sắc cho HUD Badge, Prompt & Nút Mobile của 4 kỹ năng Người Bắt */

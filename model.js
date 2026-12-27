@@ -1686,6 +1686,9 @@ function buildCharacterMesh(skinHex, hatId, isSeeker, includeXray = false, secre
   if (!secretChar && skinId === 'nahida3d' && typeof BRNahida3D === 'object' && typeof BRNahida3D.createInstance === 'function') {
     return BRNahida3D.createInstance({ isSeeker, includeXray, hatId, isPreview: !includeXray });
   }
+  if (!secretChar && skinId === 'spiderman3d' && typeof BRSpiderman3D === 'object' && typeof BRSpiderman3D.createInstance === 'function') {
+    return BRSpiderman3D.createInstance({ isSeeker, includeXray, hatId, isPreview: !includeXray });
+  }
 
   const root = new THREE.Group();
   const bodyColor = isSeeker ? 0xdc2626 : skinHex;
@@ -2158,9 +2161,21 @@ function createStunEffectGroup() {
   const ring3 = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.62, 24), rMat1);
   ring3.rotation.x = -Math.PI / 2;
   ring3.position.y = 0.06;
-  grp.add(ring1, ring2, ring3);
+  const webWrap = new THREE.Group();
+  const webWrapMat = new THREE.MeshBasicMaterial({
+    color: 0xf8fafc, transparent: true, opacity: 0.90, side: THREE.DoubleSide, depthWrite: false
+  });
+  for (let i = 0; i < 3; i++) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.44 + (i % 2) * 0.04, 0.018, 6, 8), webWrapMat);
+    band.position.y = 0.72 + i * 0.28;
+    band.rotation.x = Math.PI / 2 + (i - 1) * 0.34;
+    band.rotation.z = i * 0.7;
+    webWrap.add(band);
+  }
+  webWrap.visible = false;
+  grp.add(ring1, ring2, ring3, webWrap);
   grp.visible = false;
-  grp.userData = { ring1, ring2, rMat1, rMat2, lastSource: 'sans' };
+  grp.userData = { ring1, ring2, ring3, webWrap, rMat1, rMat2, lastSource: 'sans' };
   return grp;
 }
 
@@ -2425,6 +2440,106 @@ function createShadeSoulBurstMesh() {
   const light = { intensity: 3.6 };
 
   grp.userData = { darkRingMat, violetRingMat, soulWave, light };
+  return grp;
+}
+
+
+// =========================================================================
+// MÔ HÌNH 3D TƠ NHỆN SPIDER-MAN (0 PointLight)
+// =========================================================================
+function createWebShotMesh() {
+  const root = new THREE.Group();
+  const spinGroup = new THREE.Group();
+  root.add(spinGroup);
+
+  const silkMat = new THREE.MeshBasicMaterial({
+    color: 0xf8fafc, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false
+  });
+  const silverMat = new THREE.MeshBasicMaterial({
+    color: 0xcbd5e1, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false
+  });
+
+  // Lõi trắng sáng ở tâm lưới tơ
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 1), silkMat);
+  spinGroup.add(core);
+
+  // 3 vòng tơ đồng tâm hình bát giác (concentric octagonal silk rings)
+  const radii = [0.22, 0.39, 0.56];
+  for (let i = 0; i < radii.length; i++) {
+    const r = radii[i];
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, i === 2 ? 0.022 : 0.017, 5, 8), i % 2 === 0 ? silkMat : silverMat);
+    spinGroup.add(ring);
+  }
+
+  // 8 nan hoa tơ tỏa đều từ tâm ra ngoài
+  const spokeGeo = new THREE.BoxGeometry(0.022, 0.58, 0.016);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const spoke = new THREE.Mesh(spokeGeo, i % 2 === 0 ? silkMat : silverMat);
+    spoke.position.set(Math.cos(a) * 0.28, Math.sin(a) * 0.28, 0);
+    spoke.rotation.z = a - Math.PI / 2;
+    spinGroup.add(spoke);
+  }
+
+  // Đuôi sợi tơ kéo dài phía sau (+Z trong hệ tọa độ local khi rotation.y = yaw)
+  const tailMat = new THREE.MeshBasicMaterial({
+    color: 0xe2e8f0, transparent: true, opacity: 0.65, depthWrite: false
+  });
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.095, 1.35, 6, 1, true), tailMat);
+  tail.rotation.x = Math.PI / 2;
+  tail.position.z = 0.68;
+  root.add(tail);
+
+  root.userData = { spinGroup, silkMat, silverMat, tailMat };
+  return root;
+}
+
+function createWebSplatMesh() {
+  const grp = new THREE.Group();
+  const silkMat = new THREE.MeshBasicMaterial({
+    color: 0xf8fafc, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false
+  });
+  const outerMat = new THREE.MeshBasicMaterial({
+    color: 0xe2e8f0, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false
+  });
+
+  const patch = new THREE.Mesh(new THREE.CircleGeometry(0.14, 8), silkMat);
+  grp.add(patch);
+
+  const radii = [0.24, 0.42, 0.62];
+  for (let i = 0; i < radii.length; i++) {
+    const r = radii[i];
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.019, 5, 8), i === 2 ? outerMat : silkMat);
+    grp.add(ring);
+  }
+
+  const spokeGeo = new THREE.BoxGeometry(0.022, 0.68, 0.012);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const sp = new THREE.Mesh(spokeGeo, i % 2 === 0 ? silkMat : outerMat);
+    sp.position.set(Math.cos(a) * 0.34, Math.sin(a) * 0.34, 0);
+    sp.rotation.z = a - Math.PI / 2;
+    grp.add(sp);
+  }
+
+  grp.userData = { silkMat, outerMat };
+  return grp;
+}
+
+function createWebTetherMesh() {
+  const grp = new THREE.Group();
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xf8fafc, transparent: true, opacity: 0.96, depthWrite: false
+  });
+  const sheenMat = new THREE.MeshBasicMaterial({
+    color: 0xbfdbfe, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1, 6), coreMat);
+  const sheen = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 1, 6), sheenMat);
+  core.rotation.x = Math.PI / 2;
+  sheen.rotation.x = Math.PI / 2;
+  grp.add(core, sheen);
+  grp.userData = { core, sheen, coreMat, sheenMat };
   return grp;
 }
 

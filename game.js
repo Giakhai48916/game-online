@@ -133,7 +133,7 @@ try {
     nahida3dUnlocked = false;
     try { localStorage.removeItem('br3d_nahida3d_unlocked'); } catch (err) {}
   }
-  if (myCosmetics.skin && myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'nahida3d') lastNormalSkin = myCosmetics.skin;
+  if (myCosmetics.skin && myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'nahida3d' && myCosmetics.skin !== 'spiderman3d') lastNormalSkin = myCosmetics.skin;
   const savedName = localStorage.getItem('br3d_name');
   if (savedName) {
     document.getElementById('player-name').value = savedName;
@@ -688,6 +688,49 @@ function playShadeSoulSound(volume = 0.95) {
   shadeSoulSfx.play(volume);
 }
 
+function isSpidermanActive(p) {
+  return !!(p && p.skin === 'spiderman3d' && !p.secretChar && !p.sansActive && !p.knightActive);
+}
+
+function playSpiderWebSound(volume = 0.9, isPull = false) {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const dur = isPull ? 0.24 : 0.16;
+    const bufLen = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / bufLen);
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = isPull ? 2.4 : 3.2;
+    filter.frequency.setValueAtTime(isPull ? 2600 : 3800, now);
+    filter.frequency.exponentialRampToValueAtTime(isPull ? 680 : 950, now + dur);
+    const nGain = ctx.createGain();
+    const v = Math.max(0.05, Math.min(1.0, volume));
+    nGain.gain.setValueAtTime(0.001, now);
+    nGain.gain.linearRampToValueAtTime(0.18 * v, now + 0.015);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(filter); filter.connect(nGain); nGain.connect(ctx.destination);
+    noise.start(now); noise.stop(now + dur);
+
+    const osc = ctx.createOscillator();
+    const oGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(isPull ? 520 : 880, now);
+    osc.frequency.exponentialRampToValueAtTime(isPull ? 1250 : 280, now + (isPull ? 0.18 : 0.11));
+    oGain.gain.setValueAtTime(0.08 * v, now);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + (isPull ? 0.20 : 0.12));
+    osc.connect(oGain); oGain.connect(ctx.destination);
+    osc.start(now); osc.stop(now + (isPull ? 0.21 : 0.13));
+    setTimeout(() => ctx.close().catch(() => {}), 380);
+  } catch (e) {}
+}
+
 function createPreviewBox(canvasId, w, h) {
   const cvs = document.getElementById(canvasId);
   const ren = new THREE.WebGLRenderer({ canvas: cvs, alpha: true, antialias: true, powerPreference: 'high-performance' });
@@ -733,6 +776,9 @@ function disposeCharacterMesh(mesh) {
   if (mesh.userData && mesh.userData.isNahida3D && typeof BRNahida3D === 'object' && typeof BRNahida3D.disposeInstance === 'function') {
     try { BRNahida3D.disposeInstance(mesh); } catch (e) { console.warn('[disposeCharacterMesh]', e); }
   }
+  if (mesh.userData && mesh.userData.isSpiderman3D && typeof BRSpiderman3D === 'object' && typeof BRSpiderman3D.disposeInstance === 'function') {
+    try { BRSpiderman3D.disposeInstance(mesh); } catch (e) { console.warn('[disposeCharacterMesh]', e); }
+  }
 }
 
 function refreshPreviewModels() {
@@ -754,13 +800,15 @@ function updateWardrobeLockUI() {
   const locked = isSans || isKnight;
   const isHutao = (!locked && myCosmetics.skin === 'hutao3d');
   const isNahida = (!locked && myCosmetics.skin === 'nahida3d');
-  const isModelSkinActive = isHutao || isNahida;
+  const isSpiderman = (!locked && myCosmetics.skin === 'spiderman3d');
+  const isModelSkinActive = isHutao || isNahida || isSpiderman;
   ['menu', 'lobby'].forEach(prefix => {
     const box = document.getElementById(`${prefix}-wardrobe-box`);
     const customEl = document.getElementById(`${prefix}-wardrobe-custom`);
     const hatSectionEl = document.getElementById(`${prefix}-hat-section`);
     const hutaoLockEl = document.getElementById(`${prefix}-hutao-hat-locked`);
     const nahidaLockEl = document.getElementById(`${prefix}-nahida-hat-locked`);
+    const spidermanLockEl = document.getElementById(`${prefix}-spiderman-hat-locked`);
     const sansLockEl = document.getElementById(`${prefix}-sans-locked`);
     const knightLockEl = document.getElementById(`${prefix}-knight-locked`);
     if (box) {
@@ -768,11 +816,13 @@ function updateWardrobeLockUI() {
       box.classList.toggle('knight-locked-theme', isKnight);
       box.classList.toggle('hutao-locked-theme', isHutao);
       box.classList.toggle('nahida-locked-theme', isNahida);
+      box.classList.toggle('spiderman-locked-theme', isSpiderman);
     }
     if (customEl) customEl.classList.toggle('hidden', locked);
     if (hatSectionEl) hatSectionEl.classList.toggle('hidden', isModelSkinActive);
     if (hutaoLockEl) hutaoLockEl.classList.toggle('hidden', !isHutao);
     if (nahidaLockEl) nahidaLockEl.classList.toggle('hidden', !isNahida);
+    if (spidermanLockEl) spidermanLockEl.classList.toggle('hidden', !isSpiderman);
     if (sansLockEl) sansLockEl.classList.toggle('hidden', !isSans);
     if (knightLockEl) knightLockEl.classList.toggle('hidden', !isKnight);
   });
@@ -821,7 +871,7 @@ function unlockHutao3DSecret(autoEquip = true) {
   hutao3dUnlocked = true;
   try { localStorage.setItem('br3d_hutao3d_unlocked', '1'); } catch (e) {}
   if (autoEquip && !activeSecretChar) {
-    if (myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'nahida3d') lastNormalSkin = myCosmetics.skin;
+    if (myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'nahida3d' && myCosmetics.skin !== 'spiderman3d') lastNormalSkin = myCosmetics.skin;
     myCosmetics.skin = 'hutao3d';
     persistCosmetics();
   }
@@ -843,7 +893,7 @@ function unlockNahida3DSecret(autoEquip = true) {
   nahida3dUnlocked = true;
   try { localStorage.setItem('br3d_nahida3d_unlocked', '1'); } catch (e) {}
   if (autoEquip && !activeSecretChar) {
-    if (myCosmetics.skin !== 'nahida3d' && myCosmetics.skin !== 'hutao3d') lastNormalSkin = myCosmetics.skin;
+    if (myCosmetics.skin !== 'nahida3d' && myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'spiderman3d') lastNormalSkin = myCosmetics.skin;
     myCosmetics.skin = 'nahida3d';
     persistCosmetics();
   }
@@ -872,8 +922,12 @@ function renderWardrobeUI() {
         btn.className = 'skin-model-btn' + (myCosmetics.skin === s.id ? ' selected' : '');
         btn.dataset.skinId = s.id;
         btn.style.background = s.css;
-        const icon = s.id === 'nahida3d' ? '🌿' : '🌸';
-        btn.innerHTML = `<span class="skin-model-name">${icon} ${escapeHtml(s.name)}</span><span class="skin-model-badge">3D</span>`;
+        const icon = s.id === 'nahida3d' ? '🌿' : (s.id === 'spiderman3d' ? '🕷️' : '🌸');
+        if (s.id === 'spiderman3d') {
+          btn.innerHTML = `<span class="skin-model-name">${icon} ${escapeHtml(s.name)}</span>`;
+        } else {
+          btn.innerHTML = `<span class="skin-model-name">${icon} ${escapeHtml(s.name)}</span><span class="skin-model-badge">3D</span>`;
+        }
       } else {
         btn.className = 'skin-dot' + (myCosmetics.skin === s.id ? ' selected' : '');
         btn.dataset.skinId = s.id;
@@ -881,23 +935,34 @@ function renderWardrobeUI() {
       }
       btn.addEventListener('click', () => {
         if (activeSecretChar) return;
+        const restoreNormal = (lastNormalSkin && lastNormalSkin !== 'hutao3d' && lastNormalSkin !== 'nahida3d' && lastNormalSkin !== 'spiderman3d') ? lastNormalSkin : 'white';
+        const isCurrentNormal = (myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'nahida3d' && myCosmetics.skin !== 'spiderman3d');
         if (s.id === 'hutao3d') {
           if (myCosmetics.skin === 'hutao3d') {
-            myCosmetics.skin = (lastNormalSkin && lastNormalSkin !== 'hutao3d' && lastNormalSkin !== 'nahida3d') ? lastNormalSkin : 'white';
+            myCosmetics.skin = restoreNormal;
             relockHutao3DSecret();
           } else {
-            if (myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'nahida3d') lastNormalSkin = myCosmetics.skin;
+            if (isCurrentNormal) lastNormalSkin = myCosmetics.skin;
             myCosmetics.skin = 'hutao3d';
             if (!isNahidaSecretVol('', userSettings.bgmVol * 100)) relockNahida3DSecret();
           }
         } else if (s.id === 'nahida3d') {
           if (myCosmetics.skin === 'nahida3d') {
-            myCosmetics.skin = (lastNormalSkin && lastNormalSkin !== 'hutao3d' && lastNormalSkin !== 'nahida3d') ? lastNormalSkin : 'white';
+            myCosmetics.skin = restoreNormal;
             relockNahida3DSecret();
           } else {
-            if (myCosmetics.skin !== 'hutao3d' && myCosmetics.skin !== 'nahida3d') lastNormalSkin = myCosmetics.skin;
+            if (isCurrentNormal) lastNormalSkin = myCosmetics.skin;
             myCosmetics.skin = 'nahida3d';
             if (!isHutaoSecretVol('', userSettings.bgmVol * 100)) relockHutao3DSecret();
+          }
+        } else if (s.id === 'spiderman3d') {
+          if (myCosmetics.skin === 'spiderman3d') {
+            myCosmetics.skin = restoreNormal;
+          } else {
+            if (isCurrentNormal) lastNormalSkin = myCosmetics.skin;
+            myCosmetics.skin = 'spiderman3d';
+            if (!isHutaoSecretVol('', userSettings.bgmVol * 100)) relockHutao3DSecret();
+            if (!isNahidaSecretVol('', userSettings.bgmVol * 100)) relockNahida3DSecret();
           }
         } else {
           lastNormalSkin = s.id;
@@ -1607,6 +1672,24 @@ function castRayToWall(x, y, yaw, maxDist, z = 0) {
   return wallDist;
 }
 
+function isWallTileAt(x, y, z = 0) {
+  const fIdx = getFloorIndexFromZ(z);
+  const grid = getGridForFloor(fIdx);
+  const N = grid.length;
+  if (N === 0) return true;
+  const r = Math.floor(y / TILE_SIZE), c = Math.floor(x / TILE_SIZE);
+  if (r < 0 || r >= N || c < 0 || c >= N) return true;
+  return grid[r][c] === 1;
+}
+
+function isBlockedByPropAt(x, y, z = 0, r = 4) {
+  const fIdx = getFloorIndexFromZ(z);
+  if (activeMapPropColliders.length > 0 && typeof BRMaps !== 'undefined' && typeof BRMaps.collidesWithProps === 'function') {
+    return !!BRMaps.collidesWithProps(x, y, r, fIdx, activeMapPropColliders);
+  }
+  return false;
+}
+
 function distPointToBeam(px, py, sx, sy, yaw, beamDist) {
   const fx = -Math.sin(yaw), fy = -Math.cos(yaw);
   const dx = px - sx, dy = py - sy;
@@ -1961,7 +2044,7 @@ function rebuildBackroomsWorld3D(grid, mapId, mapSeed) {
   updateHudMapBadge(safeId);
 }
 
-const groundItemMeshes = {}, activeFlashBeams = [], activeBlasters3D = [], activeShadeSouls3D = [], activeVoidBursts3D = [], activeTotemBursts3D = [], playerMeshes = {};
+const groundItemMeshes = {}, activeFlashBeams = [], activeBlasters3D = [], activeShadeSouls3D = [], activeVoidBursts3D = [], activeTotemBursts3D = [], activeWebShots3D = [], activeWebSplats3D = [], activeWebTethers3D = [], playerMeshes = {};
 let luckyBlockMesh = null;
 
 // Hào quang Totem Bất Tử 3D (chỉ dùng MeshBasicMaterial phát sáng, KHÔNG thêm PointLight!)
@@ -2166,6 +2249,69 @@ function spawnShadeSoul3D(x, y, yaw, range, speed, z = 0) {
   });
 }
 
+function spawnWebShot3D(id, x, y, yaw, range, speed, z = 0) {
+  const fxZ = Number(z) || 0;
+  const floorY = getFloorHeight3D(fxZ, currentMapId);
+  const mesh = createWebShotMesh();
+  mesh.position.set(x * WORLD_SCALE, 1.32 + floorY, y * WORLD_SCALE);
+  mesh.rotation.y = yaw;
+  scene.add(mesh);
+  let vol = 0.92;
+  if (localPlayer.initialized) {
+    const d = Math.hypot(localPlayer.x - x, localPlayer.y - y) + Math.abs((localPlayer.z || 0) - fxZ) * 220;
+    vol = Math.max(0.28, Math.min(1.0, 1.0 - (d / 1200) * 0.72));
+  }
+  playSpiderWebSound(vol, false);
+  activeWebShots3D.push({
+    id, mesh, z: fxZ,
+    startX: x, startY: y, x, y,
+    baseY: 1.32 + floorY,
+    yaw,
+    traveled: 0,
+    range: range || WEB_SHOT_RANGE,
+    speed: speed || WEB_SHOT_SPEED,
+    elapsed: 0
+  });
+}
+
+function spawnWebSplat3D(x, y, z = 0, yaw = 0, duration = 1.15) {
+  const fxZ = Number(z) || 0;
+  const floorY = getFloorHeight3D(fxZ, currentMapId);
+  const mesh = createWebSplatMesh();
+  // Đẩy nhẹ ra khỏi tường theo hướng ngược yaw để không z-fight
+  const ox = Math.sin(yaw) * 0.08, oz = Math.cos(yaw) * 0.08;
+  mesh.position.set(x * WORLD_SCALE + ox, 1.25 + floorY, y * WORLD_SCALE + oz);
+  mesh.rotation.y = yaw;
+  scene.add(mesh);
+  activeWebSplats3D.push({ mesh, elapsed: 0, duration });
+}
+
+function spawnWebTether3D(mode, fromId, targetId, anchorX, anchorY, z = 0, duration = 0.5) {
+  const fxZ = Number(z) || 0;
+  const floorY = getFloorHeight3D(fxZ, currentMapId);
+  const mesh = createWebTetherMesh();
+  scene.add(mesh);
+  let splat = null;
+  if (mode === 'grappleWall' && typeof anchorX === 'number' && typeof anchorY === 'number') {
+    splat = createWebSplatMesh();
+    splat.position.set(anchorX * WORLD_SCALE, 1.28 + floorY, anchorY * WORLD_SCALE);
+    splat.lookAt(camera.position);
+    scene.add(splat);
+  }
+  let vol = 0.95;
+  if (localPlayer.initialized) {
+    const d = Math.hypot(localPlayer.x - (anchorX || localPlayer.x), localPlayer.y - (anchorY || localPlayer.y));
+    vol = Math.max(0.32, Math.min(1.0, 1.0 - (d / 1200) * 0.65));
+  }
+  playSpiderWebSound(vol, true);
+  activeWebTethers3D.push({
+    mode, fromId, targetId: targetId || null,
+    anchorX: anchorX || 0, anchorY: anchorY || 0,
+    z: fxZ, floorY, mesh, splat,
+    elapsed: 0, duration: Math.max(0.2, duration || 0.45)
+  });
+}
+
 function syncPlayerMesh3D(p) {
   const existing = playerMeshes[p.id];
   const secChar = p.secretChar || (p.sansActive ? 'sans' : (p.knightActive ? 'knight' : null));
@@ -2192,15 +2338,15 @@ function syncPlayerMesh3D(p) {
     entry.tagKey = tagKey;
     if (entry.nameTag) { entry.mesh.remove(entry.nameTag); disposeNameTag(entry.nameTag); }
     let label = `${p.name} [${hearts}❤️]`, color = hearts <= 1 ? '#fda4af' : '#ffffff';
-    const stunCol = p.stunSource === 'knight' ? '#c4b5fd' : (p.stunSource === 'trap' ? '#fb7185' : '#38bdf8');
+    const stunCol = p.stunSource === 'knight' ? '#c4b5fd' : (p.stunSource === 'trap' ? '#fb7185' : (p.stunSource === 'web' ? '#f1f5f9' : '#38bdf8'));
     if (p.role === 'seeker') {
-      if (stunSec > 0) { label = `[⚡ CHOÁNG ${stunSec}s] ${p.name}`; color = stunCol; }
+      if (stunSec > 0) { label = p.stunSource === 'web' ? `[🕸️ TRÓI TƠ ${stunSec}s] ${p.name}` : `[⚡ CHOÁNG ${stunSec}s] ${p.name}`; color = stunCol; }
       else if (blindSec > 0) { label = `[⚡ CHÓI ${blindSec}s] ${p.name}`; color = '#fde047'; }
       else { label = `[BẮT] ${p.name}`; color = (secChar === 'sans' ? '#38bdf8' : (secChar === 'knight' ? '#c4b5fd' : '#ff6b6b')); }
     }
     else if (p.status === 'jailed') { label = lockSec > 0 ? `[KHÓA ${lockSec}s · ${hearts}❤️] ${p.name}` : `[CỨU! · ${hearts}❤️] ${p.name}`; color = lockSec > 0 ? '#ff9f1c' : '#4ade80'; }
     else if (totemSec > 0) { label = `[✨ BẤT TỬ ${totemSec}s · ${hearts}❤️] ${p.name}`; color = '#fde047'; }
-    else if (stunSec > 0) { label = p.stunSource === 'trap' ? `[🪤 MẮC BẪY ${stunSec}s] ${p.name}` : `[⚡ CHOÁNG ${stunSec}s] ${p.name}`; color = stunCol; }
+    else if (stunSec > 0) { label = p.stunSource === 'trap' ? `[🪤 MẮC BẪY ${stunSec}s] ${p.name}` : (p.stunSource === 'web' ? `[🕸️ TRÓI TƠ ${stunSec}s] ${p.name}` : `[⚡ CHOÁNG ${stunSec}s] ${p.name}`); color = stunCol; }
     else if (p.grace) { label = `[MIỄN NHIỄM · ${hearts}❤️] ${p.name}`; color = '#38bdf8'; }
     entry.nameTag = createNameTagSprite(label, color); entry.nameTag.visible = false; entry.mesh.add(entry.nameTag);
   }
@@ -2498,6 +2644,8 @@ const blindOverlay = document.getElementById('blind-overlay');
 const blindCountdown = document.getElementById('blind-countdown');
 const hudBlasterBadge = document.getElementById('hud-blaster-badge');
 const hudShadeBadge = document.getElementById('hud-shade-badge');
+const hudWebShotBadge = document.getElementById('hud-webshot-badge');
+const hudWebPullBadge = document.getElementById('hud-webpull-badge');
 const hudBoostBadge = document.getElementById('hud-boost-badge');
 const hudLuckyBadge = document.getElementById('hud-lucky-badge');
 const hudEventBadge = document.getElementById('hud-event-badge');
@@ -2565,6 +2713,8 @@ const cloakPrompt = document.getElementById('cloak-prompt');
 const flashPrompt = document.getElementById('flash-prompt');
 const blasterPrompt = document.getElementById('blaster-prompt');
 const shadePrompt = document.getElementById('shade-prompt');
+const webShotPrompt = document.getElementById('webshot-prompt');
+const webPullPrompt = document.getElementById('webpull-prompt');
 const boostPrompt = document.getElementById('boost-prompt');
 const mobileControls = document.getElementById('mobile-controls');
 const btnMobileRescue = document.getElementById('btn-mobile-rescue');
@@ -2573,6 +2723,8 @@ const btnMobileCloak = document.getElementById('btn-mobile-cloak');
 const btnMobileFlash = document.getElementById('btn-mobile-flash');
 const btnMobileBlaster = document.getElementById('btn-mobile-blaster');
 const btnMobileShade = document.getElementById('btn-mobile-shade');
+const btnMobileWeb = document.getElementById('btn-mobile-web');
+const btnMobileWebPull = document.getElementById('btn-mobile-webpull');
 const btnMobileBoost = document.getElementById('btn-mobile-boost');
 const endOverlay = document.getElementById('end-overlay');
 const endPersonalTitle = document.getElementById('end-personal-title');
@@ -2633,7 +2785,7 @@ function createPlayerObj(id, name, cosmetics, isBot = false) {
     sansActive: false, knightActive: false, secretChar: null, isBot,
     x: (CENTER_TILE + 0.5) * TILE_SIZE, y: (CENTER_TILE + 0.5) * TILE_SIZE, z: 0,
     yaw: 0, tpSeq: 0, role: 'hider', status: 'alive', hearts: HIDER_MAX_HEARTS, elimReason: '',
-    lockTimer: 0, graceTimer: 0, blindTimer: 0, stunTimer: 0, stunSource: 'sans', blasterCooldown: 0, shadeCooldown: 0, boostTimer: 0, boostCooldown: 0, luckySpeedTimer: 0, luckyVisionTimer: 0, luckyExposedTimer: 0, luckyInvisTimer: 0, hasItem: false,
+    lockTimer: 0, graceTimer: 0, blindTimer: 0, stunTimer: 0, stunSource: 'sans', blasterCooldown: 0, shadeCooldown: 0, webShotCooldown: 0, webPullCooldown: 0, webPullState: null, boostTimer: 0, boostCooldown: 0, luckySpeedTimer: 0, luckyVisionTimer: 0, luckyExposedTimer: 0, luckyInvisTimer: 0, hasItem: false,
     inMysteryRoom: false, mysteryReturnPos: null, hasCloakSkill: false, cloakTimer: 0, hasTotem: false, totemShieldTimer: 0,
     seekerSkill: 'boost', seekerInvisTimer: 0, seekerInvisCooldown: 0, seekerXrayTimer: 0, seekerXrayCooldown: 0, trapCount: SEEKER_TRAP_MAX_COUNT, trapExposedTimer: 0, _lastTrapAtMs: 0,
     posHistory: [],
@@ -2775,6 +2927,9 @@ function hostBroadcastGameState(urgent = false, isEdge = false) {
       stunSource: p.stunSource || 'sans',
       blasterCd: Math.ceil(p.blasterCooldown),
       shadeCd: Math.ceil(p.shadeCooldown),
+      webCd: Math.ceil(p.webShotCooldown || 0),
+      pullCd: Math.ceil(p.webPullCooldown || 0),
+      pulling: !!p.webPullState,
       boostTimer: Number(p.boostTimer.toFixed(1)),
       boostCd: Math.ceil(p.boostCooldown),
       luckySpeed: Number((p.luckySpeedTimer || 0).toFixed(1)),
@@ -2826,7 +2981,7 @@ function hostCheckPlayerPickups(p, prevX = p.x, prevY = p.y) {
   if (Math.hypot(p.x - prevX, p.y - prevY) > 220) { prevX = p.x; prevY = p.y; }
   const pz = p.z || 0;
   let pickedAny = false;
-  if (p.role === 'hider' && p.status === 'alive' && !p.inMysteryRoom && !p.hasItem && !p.secretChar) {
+  if (p.role === 'hider' && p.status === 'alive' && !p.inMysteryRoom && !p.hasItem && !p.secretChar && !isSpidermanActive(p)) {
     for (let i = hostRoom.items.length - 1; i >= 0; i--) {
       const it = hostRoom.items[i];
       if (isOnSameFloorBand(pz, it.z) && distPointToSegment(it.x, it.y, prevX, prevY, p.x, p.y) < 46) {
@@ -3052,6 +3207,7 @@ function hostAcceptGuestPos(playerId, msg) {
   let blockedX = false, blockedY = false;
   if (typeof msg.yaw === 'number' && !Number.isNaN(msg.yaw)) p.yaw = msg.yaw;
   if (p.stunTimer > 0) { p.moving = false; p.vx = 0; p.vy = 0; return; }
+  if (p.webPullState) { return; }
   if (typeof msg.moving === 'boolean') p.moving = msg.moving;
   if (typeof msg.x === 'number' && typeof msg.y === 'number' && !Number.isNaN(msg.x) && !Number.isNaN(msg.y)) {
     const physPhase = p.status === 'eliminated' ? 'playing' : hostRoom.phase;
@@ -3364,9 +3520,204 @@ function hostHandleShadeSoul(playerId, msg) {
   hostFlushUrgentState();
 }
 
+function findSafeWebPullDest(startX, startY, endX, endY, z, phase, player) {
+  const dx = endX - startX, dy = endY - startY;
+  const total = Math.hypot(dx, dy);
+  if (total < 1) return { x: startX, y: startY };
+  const ux = dx / total, uy = dy / total;
+  for (let d = total; d >= 0; d -= 6) {
+    const cx = startX + ux * d, cy = startY + uy * d;
+    if (!collidesWithMap(cx, cy, PLAYER_RADIUS, phase, player, getFloorIndexFromZ(z))) {
+      return { x: cx, y: cy };
+    }
+  }
+  return { x: startX, y: startY };
+}
+
+function hostHandleWebShot(playerId, msg) {
+  if (!hostRoom || hostRoom.phase !== 'playing') return;
+  if (msg) hostAcceptGuestPos(playerId, msg);
+  const p = hostRoom.players[playerId];
+  if (!p || !isSpidermanActive(p) || p.inMysteryRoom) return;
+  const isAliveRole = (p.role === 'seeker' || (p.role === 'hider' && p.status === 'alive'));
+  if (!isAliveRole || p.stunTimer > 0 || (p.webShotCooldown || 0) > 0) return;
+
+  p.webShotCooldown = WEB_SHOT_COOLDOWN;
+  const yaw = (msg && typeof msg.yaw === 'number' && isFinite(msg.yaw)) ? msg.yaw : p.yaw;
+  p.yaw = yaw;
+  const oz = Math.round((p.z || 0) * 100) / 100;
+  const dx = -Math.sin(yaw), dy = -Math.cos(yaw);
+  const ox = p.x + dx * 20;
+  const oy = p.y + dy * 20;
+  if (!hostRoom.webShots) hostRoom.webShots = [];
+  const shotId = 'ws-' + (++itemUidCounter);
+
+  // Kiểm tra ngay nếu đứng sát tường
+  if (isWallTileAt(ox, oy, oz) || isBlockedByPropAt(ox, oy, oz, 4)) {
+    hostBroadcast({
+      type: 'webShotFired', id: shotId,
+      x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, z: oz,
+      yaw: Number(yaw.toFixed(3)), range: 24, speed: WEB_SHOT_SPEED
+    });
+    hostBroadcast({
+      type: 'webShotImpact', id: shotId, kind: 'wall',
+      x: Math.round(ox * 10) / 10, y: Math.round(oy * 10) / 10, z: oz, yaw: Number(yaw.toFixed(3))
+    });
+    hostFlushUrgentState();
+    return;
+  }
+
+  hostRoom.webShots.push({
+    id: shotId,
+    casterId: p.id,
+    casterRole: p.role,
+    x: ox, y: oy, z: oz, yaw,
+    dx, dy,
+    traveled: 0,
+    range: WEB_SHOT_RANGE,
+    speed: WEB_SHOT_SPEED
+  });
+  hostBroadcast({
+    type: 'webShotFired', id: shotId,
+    x: Math.round(ox * 10) / 10, y: Math.round(oy * 10) / 10, z: oz,
+    yaw: Number(yaw.toFixed(3)), range: WEB_SHOT_RANGE, speed: WEB_SHOT_SPEED
+  });
+  hostFlushUrgentState();
+}
+
+function hostHandleWebPull(playerId, msg) {
+  if (!hostRoom || hostRoom.phase !== 'playing') return;
+  if (msg) hostAcceptGuestPos(playerId, msg);
+  const p = hostRoom.players[playerId];
+  if (!p || !isSpidermanActive(p) || p.role !== 'seeker' || p.inMysteryRoom) return;
+  if (p.status !== 'alive' && p.status !== 'seeking') return;
+  if (p.stunTimer > 0 || (p.webPullCooldown || 0) > 0 || p.webPullState) return;
+
+  const yaw = (msg && typeof msg.yaw === 'number' && isFinite(msg.yaw)) ? msg.yaw : p.yaw;
+  p.yaw = yaw;
+  const oz = Math.round((p.z || 0) * 100) / 100;
+  const ox = p.x, oy = p.y;
+  const dx = -Math.sin(yaw), dy = -Math.cos(yaw);
+  const players = Object.values(hostRoom.players);
+  const step = 8;
+
+  for (let d = step; d <= WEB_PULL_RANGE; d += step) {
+    const rx = ox + dx * d;
+    const ry = oy + dy * d;
+
+    // 1. Ưu tiên kiểm tra Người Chạy còn sống -> Kéo Người Chạy về phía Spider-Man
+    let hitHider = null;
+    let bestHiderDist = Infinity;
+    for (let i = 0; i < players.length; i++) {
+      const t = players[i];
+      if (t.id === p.id || t.role !== 'hider' || t.status !== 'alive' || t.inMysteryRoom) continue;
+      if (!isOnSameFloorBand(t.z, oz)) continue;
+      const hd = Math.hypot(t.x - rx, t.y - ry);
+      if (hd <= WEB_PULL_HIT_RADIUS && hd < bestHiderDist) {
+        bestHiderDist = hd;
+        hitHider = t;
+      }
+    }
+    if (hitHider) {
+      const destRawX = ox + dx * 38;
+      const destRawY = oy + dy * 38;
+      const safeDest = findSafeWebPullDest(ox, oy, destRawX, destRawY, oz, hostRoom.phase, hitHider);
+      const pullDist = Math.hypot(hitHider.x - safeDest.x, hitHider.y - safeDest.y);
+      const dur = Math.min(WEB_PULL_MAX_DURATION, Math.max(0.22, pullDist / WEB_PULL_SPEED));
+      hitHider.webPullState = {
+        mode: 'pulled',
+        byId: p.id,
+        targetX: safeDest.x,
+        targetY: safeDest.y,
+        z: oz,
+        timer: dur
+      };
+      hitHider.moving = false;
+      hitHider.vx = 0; hitHider.vy = 0;
+      hitHider.posHistory = [];
+      p.webPullCooldown = WEB_PULL_COOLDOWN;
+      hostBroadcast({
+        type: 'webPullEvent',
+        mode: 'pullHider',
+        fromId: p.id,
+        targetId: hitHider.id,
+        anchorX: Math.round(hitHider.x * 10) / 10,
+        anchorY: Math.round(hitHider.y * 10) / 10,
+        z: oz,
+        duration: Number(dur.toFixed(2))
+      });
+      hostBroadcast({
+        type: 'toast',
+        message: `🪝 Spider-Man phóng tơ KÉO ${hitHider.name} về phía mình!`,
+        style: 'danger'
+      });
+      hostFlushUrgentState();
+      return;
+    }
+
+    // 2. Kiểm tra tường / vật cản -> Kéo Spider-Man lao tới bức tường đó
+    if (isWallTileAt(rx, ry, oz) || isBlockedByPropAt(rx, ry, oz, 4)) {
+      if (d < 42) {
+        p.webPullCooldown = WEB_PULL_MISS_COOLDOWN;
+        hostSendTo(p.id, { type: 'toast', message: '🕸️ Đứng quá sát tường!', style: 'info' });
+        hostFlushUrgentState();
+        return;
+      }
+      const stopBack = Math.max(0, d - (PLAYER_RADIUS + 14));
+      const safeDest = findSafeWebPullDest(ox, oy, ox + dx * stopBack, oy + dy * stopBack, oz, hostRoom.phase, p);
+      const grappleDist = Math.hypot(safeDest.x - ox, safeDest.y - oy);
+      if (grappleDist < 16) {
+        p.webPullCooldown = WEB_PULL_MISS_COOLDOWN;
+        hostSendTo(p.id, { type: 'toast', message: '🕸️ Đứng quá sát tường!', style: 'info' });
+        hostFlushUrgentState();
+        return;
+      }
+      const dur = Math.min(WEB_PULL_MAX_DURATION, Math.max(0.20, grappleDist / WEB_PULL_SPEED));
+      p.webPullState = {
+        mode: 'grapple',
+        wallX: rx,
+        wallY: ry,
+        targetX: safeDest.x,
+        targetY: safeDest.y,
+        z: oz,
+        timer: dur
+      };
+      p.moving = false;
+      p.vx = 0; p.vy = 0;
+      p.posHistory = [];
+      p.webPullCooldown = WEB_PULL_COOLDOWN;
+      hostBroadcast({
+        type: 'webPullEvent',
+        mode: 'grappleWall',
+        fromId: p.id,
+        wallX: Math.round(rx * 10) / 10,
+        wallY: Math.round(ry * 10) / 10,
+        z: oz,
+        duration: Number(dur.toFixed(2))
+      });
+      hostFlushUrgentState();
+      return;
+    }
+  }
+
+  // Trượt mục tiêu (không trúng tường lẫn Người Chạy trong tầm)
+  p.webPullCooldown = WEB_PULL_MISS_COOLDOWN;
+  hostBroadcast({
+    type: 'webPullEvent',
+    mode: 'miss',
+    fromId: p.id,
+    wallX: Math.round((ox + dx * WEB_PULL_RANGE) * 10) / 10,
+    wallY: Math.round((oy + dy * WEB_PULL_RANGE) * 10) / 10,
+    z: oz,
+    duration: 0.25
+  });
+  hostSendTo(p.id, { type: 'toast', message: '🕸️ Tơ không trúng tường hay Người Chạy!', style: 'info' });
+  hostFlushUrgentState();
+}
+
 function getSeekerMoveSpeed(seekerObj, inFinalMin) {
   if (inFinalMin) return SEEKER_FINAL_SPEED;
-  const isHidden = !!(seekerObj && (seekerObj.secretChar || seekerObj.sansActive || seekerObj.knightActive));
+  const isHidden = !!(seekerObj && (seekerObj.secretChar || seekerObj.sansActive || seekerObj.knightActive || isSpidermanActive(seekerObj)));
   if (seekerObj && !isHidden && seekerObj.boostTimer > 0) return SEEKER_BOOST_SPEED;
   return SEEKER_SPEED;
 }
@@ -3391,7 +3742,7 @@ function hostHandleSelectSeekerSkill(playerId, skillId) {
   if (!hostRoom || hostRoom.phase !== 'prep') return;
   if (!VALID_SEEKER_SKILLS.includes(skillId)) return;
   const p = hostRoom.players[playerId];
-  const isHidden = !!(p && (p.secretChar || p.sansActive || p.knightActive));
+  const isHidden = !!(p && (p.secretChar || p.sansActive || p.knightActive || isSpidermanActive(p)));
   if (!p || p.role !== 'seeker' || isHidden) return;
   if (p.seekerSkill === skillId) return;
   p.seekerSkill = skillId;
@@ -3403,7 +3754,7 @@ function hostHandleSeekerSkill(playerId, msg) {
   if (!hostRoom || hostRoom.phase !== 'playing') return;
   if (msg) hostAcceptGuestPos(playerId, msg);
   const p = hostRoom.players[playerId];
-  const isHidden = !!(p && (p.secretChar || p.sansActive || p.knightActive));
+  const isHidden = !!(p && (p.secretChar || p.sansActive || p.knightActive || isSpidermanActive(p)));
   if (!p || p.role !== 'seeker' || isHidden || p.stunTimer > 0) return;
 
   const skill = p.seekerSkill || 'boost';
@@ -3863,6 +4214,8 @@ function startHostGameLoop() {
       if (p.stunTimer > 0) p.stunTimer = Math.max(0, p.stunTimer - DT);
       if (p.blasterCooldown > 0) p.blasterCooldown = Math.max(0, p.blasterCooldown - DT);
       if (p.shadeCooldown > 0) p.shadeCooldown = Math.max(0, p.shadeCooldown - DT);
+      if (p.webShotCooldown > 0) p.webShotCooldown = Math.max(0, p.webShotCooldown - DT);
+      if (p.webPullCooldown > 0) p.webPullCooldown = Math.max(0, p.webPullCooldown - DT);
       if (inFinalMin) { p.boostTimer = 0; }
       else if (p.boostTimer > 0) { p.boostTimer = Math.max(0, p.boostTimer - DT); }
       if (p.boostCooldown > 0) p.boostCooldown = Math.max(0, p.boostCooldown - DT);
@@ -3881,7 +4234,58 @@ function startHostGameLoop() {
         const prev = Math.ceil(p.lockTimer); p.lockTimer = Math.max(0, p.lockTimer - DT);
         if (prev > 0 && p.lockTimer === 0) hostBroadcast({ type: 'toast', message: `🔓 ${p.name} đã hết ${JAIL_LOCK_SECONDS}s khóa! Có thể CỨU!`, style: 'success' });
       }
-      if (p.isBot && (p.status === 'alive' || p.status === 'seeking')) {
+      if (p.webPullState) {
+        const st = p.webPullState;
+        const canContinue = (p.stunTimer <= 0 && !p.inMysteryRoom && (p.status === 'alive' || p.status === 'seeking'));
+        if (!canContinue) {
+          p.webPullState = null;
+          p.vx = 0; p.vy = 0;
+          p.tpSeq++;
+        } else {
+          const px = p.x, py = p.y;
+          const dx = st.targetX - p.x, dy = st.targetY - p.y;
+          const dist = Math.hypot(dx, dy);
+          st.timer -= DT;
+          if (dist < 14 || st.timer <= 0) {
+            if (dist >= 1 && dist < 14 && !collidesWithMap(st.targetX, st.targetY, PLAYER_RADIUS, hostRoom.phase, p)) {
+              p.x = st.targetX; p.y = st.targetY;
+            }
+            p.webPullState = null;
+            p.vx = 0; p.vy = 0;
+            p.moving = false;
+            p.tpSeq++;
+          } else {
+            const moveDist = Math.min(dist, WEB_PULL_SPEED * DT);
+            const subSteps = Math.max(1, Math.ceil(moveDist / 10));
+            const sx = (dx / dist) * (moveDist / subSteps);
+            const sy = (dy / dist) * (moveDist / subSteps);
+            for (let k = 0; k < subSteps; k++) {
+              const nx = p.x + sx, ny = p.y + sy;
+              if (!collidesWithMap(nx, ny, PLAYER_RADIUS, hostRoom.phase, p)) {
+                p.x = nx; p.y = ny;
+              } else {
+                let slid = false;
+                if (!collidesWithMap(nx, p.y, PLAYER_RADIUS, hostRoom.phase, p)) { p.x = nx; slid = true; }
+                if (!collidesWithMap(p.x, ny, PLAYER_RADIUS, hostRoom.phase, p)) { p.y = ny; slid = true; }
+                if (!slid) { st.timer = 0; break; }
+              }
+            }
+            updatePlayerElevation(p);
+            p.moving = true;
+            p.vx = DT > 0.001 ? (p.x - px) / DT : 0;
+            p.vy = DT > 0.001 ? (p.y - py) / DT : 0;
+            p._loopPrevX = p.x; p._loopPrevY = p.y; p._loopPrevTpSeq = p.tpSeq;
+            if (st.timer <= 0) {
+              p.webPullState = null;
+              p.vx = 0; p.vy = 0;
+              p.moving = false;
+              p.tpSeq++;
+            }
+          }
+          prevPos[p.id] = { x: px, y: py };
+          recordPlayerPosHistory(p, nowMs);
+        }
+      } else if (p.isBot && (p.status === 'alive' || p.status === 'seeking')) {
         const px = p.x, py = p.y; updateBotAI(p, players, seekers, DT, pulseOn);
         if ((p._botSlideTimer || 0) > 0) {
           p._botSlideTimer = Math.max(0, p._botSlideTimer - DT);
@@ -4077,6 +4481,79 @@ function startHostGameLoop() {
       }
     }
 
+    // Xử lý đạn Tơ Nhện Spider-Man (CHẶN bởi tường & vật cản, sub-step mỗi 12 units chống xuyên tường!)
+    if (hostRoom.phase === 'playing' && hostRoom.webShots && hostRoom.webShots.length > 0) {
+      for (let wi = hostRoom.webShots.length - 1; wi >= 0; wi--) {
+        const ws = hostRoom.webShots[wi];
+        const totalStep = Math.min(ws.speed * DT, ws.range - ws.traveled);
+        const subCount = Math.max(1, Math.ceil(totalStep / 12));
+        const subStep = totalStep / subCount;
+        let stopped = false;
+
+        for (let k = 0; k < subCount; k++) {
+          const nx = ws.x + ws.dx * subStep;
+          const ny = ws.y + ws.dy * subStep;
+          ws.traveled += subStep;
+
+          // 1. Chặn bởi tường hoặc prop vật cản
+          if (isWallTileAt(nx, ny, ws.z) || isBlockedByPropAt(nx, ny, ws.z, 4)) {
+            hostBroadcast({
+              type: 'webShotImpact', id: ws.id, kind: 'wall',
+              x: Math.round(nx * 10) / 10, y: Math.round(ny * 10) / 10, z: ws.z, yaw: Number(ws.yaw.toFixed(3))
+            });
+            stopped = true;
+            break;
+          }
+
+          ws.x = nx; ws.y = ny;
+
+          // 2. Va chạm người chơi khác phe
+          for (let ti = 0; ti < players.length; ti++) {
+            const target = players[ti];
+            if (target.id === ws.casterId || target.role === ws.casterRole) continue;
+            const validTarget = (ws.casterRole === 'seeker')
+              ? (target.role === 'hider' && target.status === 'alive' && !target.inMysteryRoom && target.graceTimer <= 0 && (target.cloakTimer || 0) <= 0 && (target.totemShieldTimer || 0) <= 0)
+              : (target.role === 'seeker' && (target.status === 'alive' || target.status === 'seeking'));
+            if (!validTarget || !isOnSameFloorBand(target.z, ws.z)) continue;
+            if (Math.hypot(target.x - ws.x, target.y - ws.y) <= WEB_SHOT_HIT_RADIUS) {
+              target.stunTimer = Math.max(target.stunTimer || 0, WEB_SHOT_STUN_DURATION);
+              target.stunSource = 'web';
+              target.webPullState = null;
+              target.moving = false;
+              target.vx = 0; target.vy = 0;
+              target.tpSeq++;
+              target.posHistory = [];
+              hostBroadcast({
+                type: 'webShotImpact', id: ws.id, kind: 'hit', targetId: target.id,
+                x: Math.round(target.x * 10) / 10, y: Math.round(target.y * 10) / 10, z: ws.z, yaw: Number(ws.yaw.toFixed(3))
+              });
+              hostSendTo(target.id, { type: 'stunned', duration: WEB_SHOT_STUN_DURATION, source: 'web' });
+              hostSendTo(target.id, { type: 'stunnedSound' });
+              hostBroadcast({
+                type: 'toast',
+                message: `🕸️ Spider-Man bắn tơ trói chân ${target.name} ${WEB_SHOT_STUN_DURATION}s!`,
+                style: target.role === 'seeker' ? 'success' : 'danger'
+              });
+              hostFlushUrgentState();
+              stopped = true;
+              break;
+            }
+          }
+          if (stopped) break;
+        }
+
+        if (stopped || ws.traveled >= ws.range) {
+          if (!stopped) {
+            hostBroadcast({
+              type: 'webShotImpact', id: ws.id, kind: 'expire',
+              x: Math.round(ws.x * 10) / 10, y: Math.round(ws.y * 10) / 10, z: ws.z, yaw: Number(ws.yaw.toFixed(3))
+            });
+          }
+          hostRoom.webShots.splice(wi, 1);
+        }
+      }
+    }
+
     const lastBroadcastPush = Math.max(hostRoom._lastUrgentFlushMs || 0, hostRoom._lastEdgePushMs || 0);
     if (performance.now() - lastBroadcastPush >= 14) {
       hostBroadcastGameState(false, false);
@@ -4126,6 +4603,12 @@ function handleClientPacket(data) {
     for (const id in trapMeshes) { scene.remove(trapMeshes[id]); disposeObject3D(trapMeshes[id]); delete trapMeshes[id]; }
     for (let i = activeTotemBursts3D.length - 1; i >= 0; i--) { scene.remove(activeTotemBursts3D[i].grp); disposeObject3D(activeTotemBursts3D[i].grp); }
     activeTotemBursts3D.length = 0;
+    for (let i = activeWebShots3D.length - 1; i >= 0; i--) { scene.remove(activeWebShots3D[i].mesh); disposeObject3D(activeWebShots3D[i].mesh); }
+    activeWebShots3D.length = 0;
+    for (let i = activeWebSplats3D.length - 1; i >= 0; i--) { scene.remove(activeWebSplats3D[i].mesh); disposeObject3D(activeWebSplats3D[i].mesh); }
+    activeWebSplats3D.length = 0;
+    for (let i = activeWebTethers3D.length - 1; i >= 0; i--) { scene.remove(activeWebTethers3D[i].mesh); disposeObject3D(activeWebTethers3D[i].mesh); if (activeWebTethers3D[i].splat) { scene.remove(activeWebTethers3D[i].splat); disposeObject3D(activeWebTethers3D[i].splat); } }
+    activeWebTethers3D.length = 0;
     releaseAllFxLights();
     stopGameBgm();
     showScreen(lobbyScreen);
@@ -4146,7 +4629,7 @@ function handleClientPacket(data) {
       const isSecretPlayer = !!(p.secretChar || p.sansActive || p.knightActive);
       const sk = getSkinInfo(p.skin);
       const hatObj = HATS.find(h => h.id === p.hat);
-      const hideHatLabel = isSecretPlayer || p.skin === 'hutao3d' || p.skin === 'nahida3d';
+      const hideHatLabel = isSecretPlayer || p.skin === 'hutao3d' || p.skin === 'nahida3d' || p.skin === 'spiderman3d';
       const hatLabel = (!hideHatLabel && hatObj && hatObj.id !== 'none') ? ` · ${hatObj.name}` : '';
       let badge = '';
       if (p.id === data.hostId) badge = '<span class="host-badge">★ Chủ phòng</span>';
@@ -4193,10 +4676,22 @@ function handleClientPacket(data) {
     activeBlasters3D.length = 0;
     for (let i = activeShadeSouls3D.length - 1; i >= 0; i--) { scene.remove(activeShadeSouls3D[i].mesh); disposeObject3D(activeShadeSouls3D[i].mesh); releaseFxLight(activeShadeSouls3D[i].lightSlot); }
     activeShadeSouls3D.length = 0;
+    for (let i = activeWebShots3D.length - 1; i >= 0; i--) { scene.remove(activeWebShots3D[i].mesh); disposeObject3D(activeWebShots3D[i].mesh); }
+    activeWebShots3D.length = 0;
+    for (let i = activeWebSplats3D.length - 1; i >= 0; i--) { scene.remove(activeWebSplats3D[i].mesh); disposeObject3D(activeWebSplats3D[i].mesh); }
+    activeWebSplats3D.length = 0;
+    for (let i = activeWebTethers3D.length - 1; i >= 0; i--) { scene.remove(activeWebTethers3D[i].mesh); disposeObject3D(activeWebTethers3D[i].mesh); if (activeWebTethers3D[i].splat) { scene.remove(activeWebTethers3D[i].splat); disposeObject3D(activeWebTethers3D[i].splat); } }
+    activeWebTethers3D.length = 0;
     for (let i = activeVoidBursts3D.length - 1; i >= 0; i--) { scene.remove(activeVoidBursts3D[i].mesh); disposeObject3D(activeVoidBursts3D[i].mesh); releaseFxLight(activeVoidBursts3D[i].lightSlot); }
     activeVoidBursts3D.length = 0;
     for (let i = activeTotemBursts3D.length - 1; i >= 0; i--) { scene.remove(activeTotemBursts3D[i].grp); disposeObject3D(activeTotemBursts3D[i].grp); }
     activeTotemBursts3D.length = 0;
+    for (let i = activeWebShots3D.length - 1; i >= 0; i--) { scene.remove(activeWebShots3D[i].mesh); disposeObject3D(activeWebShots3D[i].mesh); }
+    activeWebShots3D.length = 0;
+    for (let i = activeWebSplats3D.length - 1; i >= 0; i--) { scene.remove(activeWebSplats3D[i].mesh); disposeObject3D(activeWebSplats3D[i].mesh); }
+    activeWebSplats3D.length = 0;
+    for (let i = activeWebTethers3D.length - 1; i >= 0; i--) { scene.remove(activeWebTethers3D[i].mesh); disposeObject3D(activeWebTethers3D[i].mesh); if (activeWebTethers3D[i].splat) { scene.remove(activeWebTethers3D[i].splat); disposeObject3D(activeWebTethers3D[i].splat); } }
+    activeWebTethers3D.length = 0;
     releaseAllFxLights();
     luckyBlockLight.intensity = 0; luckyBlockLight.position.set(0, -100, 0);
     resetSeekerLights();
@@ -4360,6 +4855,24 @@ function handleClientPacket(data) {
   }
   else if (data.type === 'blasterEffect') spawnGasterBlaster3D(data.x, data.y, data.yaw, data.beamDist, data.chargeSec, data.beamSec, data.z || 0);
   else if (data.type === 'shadeSoulEffect') spawnShadeSoul3D(data.x, data.y, data.yaw, data.range, data.speed, data.z || 0);
+  else if (data.type === 'webShotFired') spawnWebShot3D(data.id, data.x, data.y, data.yaw, data.range, data.speed, data.z || 0);
+  else if (data.type === 'webShotImpact') {
+    for (let wi = activeWebShots3D.length - 1; wi >= 0; wi--) {
+      if (activeWebShots3D[wi].id === data.id) {
+        scene.remove(activeWebShots3D[wi].mesh);
+        disposeObject3D(activeWebShots3D[wi].mesh);
+        activeWebShots3D.splice(wi, 1);
+      }
+    }
+    if (data.kind === 'wall' || data.kind === 'hit') {
+      spawnWebSplat3D(data.x, data.y, data.z || 0, data.yaw || 0, 1.15);
+    }
+  }
+  else if (data.type === 'webPullEvent') {
+    const ax = (data.mode === 'grappleWall' || data.mode === 'miss') ? data.wallX : data.anchorX;
+    const ay = (data.mode === 'grappleWall' || data.mode === 'miss') ? data.wallY : data.anchorY;
+    spawnWebTether3D(data.mode, data.fromId, data.targetId || null, ax, ay, data.z || 0, data.duration || 0.45);
+  }
   else if (data.type === 'stunnedSound') playStunHitSound();
   else if (data.type === 'boostSound') playSpeedBoostSound();
   else if (data.type === 'luckySound') playLuckyBlockSound(data.mode);
@@ -4381,6 +4894,12 @@ function handleClientPacket(data) {
     for (const id in trapMeshes) { scene.remove(trapMeshes[id]); disposeObject3D(trapMeshes[id]); delete trapMeshes[id]; }
     for (let i = activeTotemBursts3D.length - 1; i >= 0; i--) { scene.remove(activeTotemBursts3D[i].grp); disposeObject3D(activeTotemBursts3D[i].grp); }
     activeTotemBursts3D.length = 0;
+    for (let i = activeWebShots3D.length - 1; i >= 0; i--) { scene.remove(activeWebShots3D[i].mesh); disposeObject3D(activeWebShots3D[i].mesh); }
+    activeWebShots3D.length = 0;
+    for (let i = activeWebSplats3D.length - 1; i >= 0; i--) { scene.remove(activeWebSplats3D[i].mesh); disposeObject3D(activeWebSplats3D[i].mesh); }
+    activeWebSplats3D.length = 0;
+    for (let i = activeWebTethers3D.length - 1; i >= 0; i--) { scene.remove(activeWebTethers3D[i].mesh); disposeObject3D(activeWebTethers3D[i].mesh); if (activeWebTethers3D[i].splat) { scene.remove(activeWebTethers3D[i].splat); disposeObject3D(activeWebTethers3D[i].splat); } }
+    activeWebTethers3D.length = 0;
     releaseAllFxLights();
     stopGameBgm();
     stopLobbyBgm();
@@ -4516,7 +5035,7 @@ btnCreate.addEventListener('click', () => {
           mapId: 'level0', mapSeed: 1, mapGrid: null,
           items: [], luckyBlock: null, luckySpawnTimer: LUCKY_FIRST_SPAWN_SEC,
           activeEvent: null, eventTimer: EVENT_INTERVAL_SEC,
-          activeBlasters: [], activeShadeSouls: [],
+          activeBlasters: [], activeShadeSouls: [], webShots: [],
           players: { [hostId]: createPlayerObj(hostId, name, myCosmetics, false) }
         };
         startHostGameLoop();
@@ -4569,6 +5088,8 @@ btnCreate.addEventListener('click', () => {
       else if (msg.type === 'useItem') hostHandleUseFlashlight(peerId, msg);
       else if (msg.type === 'blaster') hostHandleBlaster(peerId, msg);
       else if (msg.type === 'shadeSoul') hostHandleShadeSoul(peerId, msg);
+      else if (msg.type === 'webShot') hostHandleWebShot(peerId, msg);
+      else if (msg.type === 'webPull') hostHandleWebPull(peerId, msg);
       else if (msg.type === 'selectSeekerSkill') hostHandleSelectSeekerSkill(peerId, msg.skill);
       else if (msg.type === 'seekerSkill' || msg.type === 'seekerBoost') hostHandleSeekerSkill(peerId, msg);
       else if (msg.type === 'eventInteract') hostHandleEventInteract(peerId, msg);
@@ -4625,7 +5146,7 @@ btnJoin.addEventListener('click', () => {
     name,
     skin: myCosmetics.skin,
     hat: myCosmetics.hat,
-    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 38
+    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 40
   }, {
     onProgress: (text) => {
       setMenuLoading(true, text);
@@ -4748,7 +5269,7 @@ btnStartGame.addEventListener('click', () => {
   let sIdx = 0, seekerOrder = 0;
   const seekerNames = [];
   list.forEach((p, idx) => {
-    p.input = { dx: 0, dy: 0 }; p.hearts = HIDER_MAX_HEARTS; p.elimReason = ''; p.lockTimer = 0; p.graceTimer = 0; p.blindTimer = 0; p.stunTimer = 0; p.stunSource = 'sans'; p.blasterCooldown = 0; p.shadeCooldown = 0; p.boostTimer = 0; p.boostCooldown = 0; p.luckySpeedTimer = 0; p.luckyVisionTimer = 0; p.luckyExposedTimer = 0; p.luckyInvisTimer = 0; p.hasItem = false; p.inMysteryRoom = false; p.mysteryReturnPos = null; p.hasCloakSkill = false; p.cloakTimer = 0; p.hasTotem = false; p.totemShieldTimer = 0;
+    p.input = { dx: 0, dy: 0 }; p.hearts = HIDER_MAX_HEARTS; p.elimReason = ''; p.lockTimer = 0; p.graceTimer = 0; p.blindTimer = 0; p.stunTimer = 0; p.stunSource = 'sans'; p.blasterCooldown = 0; p.shadeCooldown = 0; p.webShotCooldown = 0; p.webPullCooldown = 0; p.webPullState = null; p.boostTimer = 0; p.boostCooldown = 0; p.luckySpeedTimer = 0; p.luckyVisionTimer = 0; p.luckyExposedTimer = 0; p.luckyInvisTimer = 0; p.hasItem = false; p.inMysteryRoom = false; p.mysteryReturnPos = null; p.hasCloakSkill = false; p.cloakTimer = 0; p.hasTotem = false; p.totemShieldTimer = 0;
     p.seekerSkill = 'boost'; p.seekerInvisTimer = 0; p.seekerInvisCooldown = 0; p.seekerXrayTimer = 0; p.seekerXrayCooldown = 0; p.trapCount = SEEKER_TRAP_MAX_COUNT; p.trapExposedTimer = 0; p._lastTrapAtMs = 0;
     p.posHistory = []; p.vx = 0; p.vy = 0; p._lastPosRxMs = 0; p._lastViewTime = null; p._lastViewTimeRxMs = 0; p._loopPrevX = undefined; p._loopPrevY = undefined;
     p.yaw = 0; p.tpSeq++;
@@ -4779,7 +5300,7 @@ btnStartGame.addEventListener('click', () => {
   }
   hostRoom.bgmTrack = chosenBgmTrack;
   hostRoom.bgmSrc = chosenBgmSrc;
-  hostRoom.items = []; hostRoom.traps = []; hostRoom.luckyBlock = null; hostRoom.luckySpawnTimer = LUCKY_FIRST_SPAWN_SEC; hostRoom.activeEvent = null; hostRoom.eventTimer = EVENT_INTERVAL_SEC; hostRoom.activeBlasters = []; hostRoom.activeShadeSouls = []; hostRoom._urgentSync = false; hostRoom._lastUrgentFlushMs = 0; hostRoom._lastEdgePushMs = 0; hostMaintainFlashlights(); hostRoom.phase = 'prep'; hostRoom.timer = PREP_DURATION; hostRoom.finalMinuteAlerted = false;
+  hostRoom.items = []; hostRoom.traps = []; hostRoom.luckyBlock = null; hostRoom.luckySpawnTimer = LUCKY_FIRST_SPAWN_SEC; hostRoom.activeEvent = null; hostRoom.eventTimer = EVENT_INTERVAL_SEC; hostRoom.activeBlasters = []; hostRoom.activeShadeSouls = []; hostRoom.webShots = []; hostRoom._urgentSync = false; hostRoom._lastUrgentFlushMs = 0; hostRoom._lastEdgePushMs = 0; hostMaintainFlashlights(); hostRoom.phase = 'prep'; hostRoom.timer = PREP_DURATION; hostRoom.finalMinuteAlerted = false;
   hostBroadcast({
     type: 'gameStarted',
     phase: 'prep',
@@ -4798,7 +5319,7 @@ btnStartGame.addEventListener('click', () => {
     style: 'warning'
   });
   Object.values(hostRoom.players).forEach(pl => {
-    const isHid = !!(pl.secretChar || pl.sansActive || pl.knightActive);
+    const isHid = !!(pl.secretChar || pl.sansActive || pl.knightActive || isSpidermanActive(pl));
     if (!pl.isBot && pl.role === 'seeker' && !isHid) {
       hostSendTo(pl.id, { type: 'toast', message: `🎯 Chọn 1 trong 4 KỸ NĂNG Người Bắt (phím 1-4 hoặc bấm chọn) trong ${PREP_DURATION}s!`, style: 'info' });
     }
@@ -4838,7 +5359,19 @@ function requestGamePointerLock() {
 
 gameCanvas.addEventListener('click', () => { const modalOpen = !endOverlay.classList.contains('hidden') || !settingsOverlay.classList.contains('hidden'); if (!isTouchDevice && gameScreen.classList.contains('active') && !modalOpen) requestGamePointerLock(); });
 gameCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
-window.addEventListener('mousedown', (e) => { const modalOpen = !endOverlay.classList.contains('hidden') || !settingsOverlay.classList.contains('hidden'); if (e.button === 2 && gameScreen.classList.contains('active') && !modalOpen) sendPrimarySkillOrItem(); });
+window.addEventListener('mousedown', (e) => {
+  const modalOpen = !endOverlay.classList.contains('hidden') || !settingsOverlay.classList.contains('hidden');
+  if (!gameScreen.classList.contains('active') || modalOpen) return;
+  const me = renderPlayers.find(p => p.id === myId);
+  if (e.button === 0 && e.target === gameCanvas && document.pointerLockElement === gameCanvas) {
+    if (isSpidermanActive(me) && gamePhase === 'playing') sendUseWebShot();
+    return;
+  }
+  if (e.button === 2) {
+    if (isSpidermanActive(me) && me.role === 'seeker') sendUseWebPull();
+    else sendPrimarySkillOrItem();
+  }
+});
 document.addEventListener('pointerlockchange', () => {
   tryingUnadjustedLock = false;
   pendingMouseX = 0; pendingMouseY = 0;
@@ -4925,16 +5458,33 @@ function sendUseFlashlight() {
 }
 function sendUseBlaster() { const s = buildActionSnapshot(); if (isHost) hostHandleBlaster(myId, s); else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'blaster', ...s }); }
 function sendUseShadeSoul() { const s = buildActionSnapshot(); if (isHost) hostHandleShadeSoul(myId, s); else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'shadeSoul', ...s }); }
+function sendUseWebShot() {
+  const me = renderPlayers.find(p => p.id === myId);
+  if (!me || gamePhase !== 'playing' || !isSpidermanActive(me) || me.inMysteryRoom) return;
+  const isAliveRole = (me.role === 'seeker' || (me.role === 'hider' && me.status === 'alive'));
+  if (!isAliveRole || (me.stunTimer || 0) > 0 || (me.webCd || 0) > 0) return;
+  const s = buildActionSnapshot();
+  if (isHost) hostHandleWebShot(myId, s);
+  else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'webShot', ...s });
+}
+function sendUseWebPull() {
+  const me = renderPlayers.find(p => p.id === myId);
+  if (!me || gamePhase !== 'playing' || !isSpidermanActive(me) || me.role !== 'seeker' || me.inMysteryRoom) return;
+  if ((me.stunTimer || 0) > 0 || (me.pullCd || 0) > 0 || me.pulling) return;
+  const s = buildActionSnapshot();
+  if (isHost) hostHandleWebPull(myId, s);
+  else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'webPull', ...s });
+}
 function sendSelectSeekerSkill(skillId) {
   if (gamePhase !== 'prep' || !VALID_SEEKER_SKILLS.includes(skillId)) return;
   const me = renderPlayers.find(p => p.id === myId);
-  if (!me || me.role !== 'seeker' || me.sansActive || me.knightActive || me.secretChar) return;
+  if (!me || me.role !== 'seeker' || me.sansActive || me.knightActive || me.secretChar || isSpidermanActive(me)) return;
   if (isHost) hostHandleSelectSeekerSkill(myId, skillId);
   else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'selectSeekerSkill', skill: skillId });
 }
 function sendUseSeekerSkill() {
   const me = renderPlayers.find(p => p.id === myId);
-  if (!me || me.role !== 'seeker' || me.sansActive || me.knightActive || me.secretChar) return;
+  if (!me || me.role !== 'seeker' || me.sansActive || me.knightActive || me.secretChar || isSpidermanActive(me)) return;
   const s = buildActionSnapshot();
   if (isHost) hostHandleSeekerSkill(myId, s);
   else if (guestNetSession && guestNetSession.isOpen()) guestNetSession.send({ type: 'seekerSkill', ...s });
@@ -4982,6 +5532,7 @@ function sendPrimarySkillOrItem() {
   if (!me || me.inMysteryRoom) return;
   if (me.sansActive) sendUseBlaster();
   else if (me.knightActive) sendUseShadeSoul();
+  else if (isSpidermanActive(me)) sendUseWebShot();
   else if (me.role === 'seeker') sendUseSeekerBoost();
   else sendUseFlashlight();
 }
@@ -4996,19 +5547,27 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Shift') {
     const me = renderPlayers.find(p => p.id === myId);
     if (me && me.role === 'seeker' && !me.sansActive && !me.knightActive && !me.secretChar) {
-      e.preventDefault(); sendUseSeekerSkill();
+      e.preventDefault();
+      if (isSpidermanActive(me)) sendUseWebPull();
+      else sendUseSeekerSkill();
     }
   }
   if (e.code === 'Space' || k === 'e') {
     e.preventDefault();
     const me = renderPlayers.find(p => p.id === myId);
     if (me && me.role === 'seeker') {
-      if (!me.sansActive && !me.knightActive && !me.secretChar) sendUseSeekerSkill();
+      if (isSpidermanActive(me)) {
+        if (k === 'e') sendUseWebPull();
+        else sendUseWebShot();
+      } else if (!me.sansActive && !me.knightActive && !me.secretChar) {
+        sendUseSeekerSkill();
+      }
     } else if (me) {
       const cx = localPlayer.initialized ? localPlayer.x : me.x;
       const cy = localPlayer.initialized ? localPlayer.y : me.y;
       const cz = localPlayer.initialized ? (localPlayer.z || 0) : (me.z || 0);
       if (getAvailableEventAction(me, cx, cy, cz)) sendEventInteract();
+      else if (isSpidermanActive(me) && e.code === 'Space' && !renderPlayers.some(p => p.role === 'hider' && p.status === 'jailed' && p.lockTimer <= 0 && isInRescueZone(cx, cy))) sendUseWebShot();
       else sendRescue();
     }
   }
@@ -5057,6 +5616,8 @@ btnMobileBlaster.addEventListener('touchstart', (e) => { e.preventDefault(); sen
 btnMobileBlaster.addEventListener('click', sendUseBlaster);
 btnMobileShade.addEventListener('touchstart', (e) => { e.preventDefault(); sendUseShadeSoul(); }, { passive: false });
 btnMobileShade.addEventListener('click', sendUseShadeSoul);
+if (btnMobileWeb) { btnMobileWeb.addEventListener('touchstart', (e) => { e.preventDefault(); sendUseWebShot(); }, { passive: false }); btnMobileWeb.addEventListener('click', sendUseWebShot); }
+if (btnMobileWebPull) { btnMobileWebPull.addEventListener('touchstart', (e) => { e.preventDefault(); sendUseWebPull(); }, { passive: false }); btnMobileWebPull.addEventListener('click', sendUseWebPull); }
 btnMobileBoost.addEventListener('touchstart', (e) => { e.preventDefault(); sendUseSeekerBoost(); }, { passive: false });
 btnMobileBoost.addEventListener('click', sendUseSeekerBoost);
 
@@ -5095,7 +5656,9 @@ function updateHUD() {
 
   const isAliveHider = (me.role === 'hider' && me.status === 'alive');
   const isHiddenChar = !!(me.sansActive || me.knightActive || me.secretChar);
-  const showFlashlightHud = isAliveHider && !isHiddenChar;
+  const isSpidey = isSpidermanActive(me);
+  const hasSpecialKit = isHiddenChar || isSpidey;
+  const showFlashlightHud = isAliveHider && !hasSpecialKit;
   setElClass(hudItemBadge, 'hidden', !showFlashlightHud); setElClass(hudItemBadge, 'has-item', showFlashlightHud && me.hasItem);
   setElText(hudItemBadge, me.hasItem ? '🔦 ĐÈN (1/1)' : '🔦 Trống');
 
@@ -5133,21 +5696,23 @@ function updateHUD() {
   }
   setElText(hudStats, `Sống: ${aliveCount} | Giam: ${jailedCount} | Loại: ${elimCount}`);
 
-  // Hiệu ứng & đếm ngược khi bị choáng (Sans / Knight / Đạp trúng Bẫy Người Bắt)
+  // Hiệu ứng & đếm ngược khi bị choáng (Sans / Knight / Đạp trúng Bẫy / Trói Tơ Spider-Man)
   const isStunned = ((me.role === 'seeker' || isAliveHider) && me.stunTimer > 0);
   const isVoidStun = (me.stunSource === 'knight');
   const isTrapStun = (me.stunSource === 'trap');
+  const isWebStun = (me.stunSource === 'web');
   setElClass(stunOverlay, 'hidden', !isStunned);
   setElClass(stunOverlay, 'void-stun', isStunned && isVoidStun);
   setElClass(stunOverlay, 'trap-stun', isStunned && isTrapStun);
+  setElClass(stunOverlay, 'web-stun', isStunned && isWebStun);
   if (isStunned) {
-    if (stunTitle) setElText(stunTitle, isTrapStun ? '🪤 ĐẠP TRÚNG BẪY! 🪤' : '⚡ BỊ CHOÁNG! ⚡');
+    if (stunTitle) setElText(stunTitle, isTrapStun ? '🪤 ĐẠP TRÚNG BẪY! 🪤' : (isWebStun ? '🕸️ BỊ TRÓI TƠ NHỆN! 🕸️' : '⚡ BỊ CHOÁNG! ⚡'));
     setElText(stunCountdown, me.role === 'seeker'
-      ? `Đứng im & không thể bắt người: ${me.stunTimer.toFixed(1)}s`
-      : (isTrapStun ? `Đứng im & bị lộ vị trí: ${me.stunTimer.toFixed(1)}s` : `Đứng im không thể di chuyển: ${me.stunTimer.toFixed(1)}s`));
-    roleTxt = isTrapStun ? `🪤 MẮC BẪY (${me.stunTimer.toFixed(1)}s)` : (isVoidStun ? `🌑 BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)` : `⚡ BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)`);
-    roleBorder = isTrapStun ? '#fb7185' : (isVoidStun ? '#a78bfa' : '#38bdf8');
-    roleColor = isTrapStun ? '#ffe4e6' : (isVoidStun ? '#ddd6fe' : '#7dd3fc');
+      ? (isWebStun ? `Không thể di chuyển: ${me.stunTimer.toFixed(1)}s` : `Đứng im & không thể bắt người: ${me.stunTimer.toFixed(1)}s`)
+      : (isTrapStun ? `Đứng im & bị lộ vị trí: ${me.stunTimer.toFixed(1)}s` : (isWebStun ? `Không thể di chuyển: ${me.stunTimer.toFixed(1)}s` : `Đứng im không thể di chuyển: ${me.stunTimer.toFixed(1)}s`)));
+    roleTxt = isTrapStun ? `🪤 MẮC BẪY (${me.stunTimer.toFixed(1)}s)` : (isWebStun ? `🕸️ TRÓI TƠ (${me.stunTimer.toFixed(1)}s)` : (isVoidStun ? `🌑 BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)` : `⚡ BỊ CHOÁNG (${me.stunTimer.toFixed(1)}s)`));
+    roleBorder = isTrapStun ? '#fb7185' : (isWebStun ? '#f1f5f9' : (isVoidStun ? '#a78bfa' : '#38bdf8'));
+    roleColor = isTrapStun ? '#ffe4e6' : (isWebStun ? '#f8fafc' : (isVoidStun ? '#ddd6fe' : '#7dd3fc'));
   }
   setElText(hudRole, roleTxt);
   setElStyle(hudRole, 'borderColor', roleBorder);
@@ -5183,9 +5748,45 @@ function updateHUD() {
     setElHtml(btnMobileShade, shadeReady ? '🌑<br>SOUL' : `🌑<br>${me.shadeCd}s`);
   }
 
+  // Kỹ năng Spider-Man: Bắn Tơ Gây Choáng (cả 2 phe) + Kéo Tơ (chỉ Người Bắt)
+  const canUseWebShot = (isSpidey && gamePhase === 'playing' && (me.role === 'seeker' || isAliveHider));
+  const webShotReady = canUseWebShot && !isStunned && ((me.webCd || 0) <= 0);
+  if (hudWebShotBadge) {
+    setElClass(hudWebShotBadge, 'hidden', !canUseWebShot);
+    setElClass(hudWebShotBadge, 'ready', webShotReady);
+    if (canUseWebShot) {
+      setElText(hudWebShotBadge, webShotReady ? '🕸️ BẮN TƠ: SẴN SÀNG [CHUỘT TRÁI]' : `🕸️ Hồi ${me.webCd}s`);
+    }
+  }
+  if (btnMobileWeb) {
+    setElClass(btnMobileWeb, 'hidden', !canUseWebShot);
+    setElClass(btnMobileWeb, 'as-hider', me.role === 'hider');
+    setElClass(btnMobileWeb, 'ready', webShotReady);
+    if (canUseWebShot) {
+      setElHtml(btnMobileWeb, webShotReady ? '🕸️<br>TƠ' : `🕸️<br>${me.webCd}s`);
+    }
+  }
+
+  const canUseWebPull = (isSpidey && gamePhase === 'playing' && me.role === 'seeker');
+  const webPullReady = canUseWebPull && !isStunned && !me.pulling && ((me.pullCd || 0) <= 0);
+  if (hudWebPullBadge) {
+    setElClass(hudWebPullBadge, 'hidden', !canUseWebPull);
+    setElClass(hudWebPullBadge, 'ready', webPullReady);
+    if (canUseWebPull) {
+      setElText(hudWebPullBadge, webPullReady ? '🪝 KÉO TƠ: SẴN SÀNG [SHIFT / CHUỘT PHẢI]' : `🪝 Hồi ${me.pullCd}s`);
+    }
+  }
+  if (btnMobileWebPull) {
+    setElClass(btnMobileWebPull, 'hidden', !canUseWebPull);
+    setElClass(btnMobileWebPull, 'ready', webPullReady);
+    if (canUseWebPull) {
+      setElHtml(btnMobileWebPull, webPullReady ? '🪝<br>KÉO TƠ' : `🪝<br>${me.pullCd}s`);
+    }
+  }
+
   // Bảng chọn 1 trong 4 kỹ năng cho Người Bắt thường trong giai đoạn chuẩn bị (Prep)
   const mySeekerSkill = me.seekerSkill || 'boost';
-  const showSkillPicker = (me.role === 'seeker' && gamePhase === 'prep' && !isHiddenChar);
+  const showSkillPicker = (me.role === 'seeker' && gamePhase === 'prep' && !isHiddenChar && !isSpidey);
   const prevPickerHidden = seekerSkillPicker.classList.contains('hidden');
   setElClass(seekerSkillPicker, 'hidden', !showSkillPicker);
   if (prevPickerHidden !== !showSkillPicker) updateLockHint();
@@ -5196,7 +5797,7 @@ function updateHUD() {
 
   // Hệ thống 4 Kỹ Năng của Người Bắt thường (chạy nhanh / tàng hình / đặt bẫy / nhìn xuyên thấu)
   const isSeekerPlaying = (me.role === 'seeker' && gamePhase === 'playing');
-  const isNormalSeekerPlaying = (isSeekerPlaying && !isHiddenChar);
+  const isNormalSeekerPlaying = (isSeekerPlaying && !isHiddenChar && !isSpidey);
   const isBoosting = (isNormalSeekerPlaying && mySeekerSkill === 'boost' && !isFinalMinute && (me.boostTimer || 0) > 0);
   const isSeekerInvisOn = (isNormalSeekerPlaying && (me.seekerInvis || 0) > 0);
   const isSeekerXrayOn = (isNormalSeekerPlaying && (me.seekerXray || 0) > 0);
@@ -5277,6 +5878,8 @@ function updateHUD() {
   setElClass(flashPrompt, 'hidden', !(showFlashlightHud && me.hasItem && !inMystery && !isTouchDevice));
   setElClass(blasterPrompt, 'hidden', !(blasterReady && !inMystery && !isTouchDevice));
   setElClass(shadePrompt, 'hidden', !(shadeReady && !inMystery && !isTouchDevice));
+  if (webShotPrompt) setElClass(webShotPrompt, 'hidden', !(webShotReady && !inMystery && !isTouchDevice));
+  if (webPullPrompt) setElClass(webPullPrompt, 'hidden', !(webPullReady && !inMystery && !isTouchDevice));
   setElClass(boostPrompt, 'hidden', !(skReady && !isTouchDevice));
   setElClass(boostPrompt, 'skill-invis', isNormalSeekerPlaying && mySeekerSkill === 'invis');
   setElClass(boostPrompt, 'skill-trap', isNormalSeekerPlaying && mySeekerSkill === 'trap');
@@ -5552,7 +6155,7 @@ function drawMinimap(mePos, meObj) {
     }
   }
 
-  if (meObj && meObj.role === 'hider' && meObj.status === 'alive' && !meObj.secretChar) {
+  if (meObj && meObj.role === 'hider' && meObj.status === 'alive' && !meObj.secretChar && !isSpidermanActive(meObj)) {
     renderItems.forEach(it => {
       const fh = getFloorHint(it.z);
       const ix = (it.x / TILE_SIZE) * cell, iy = (it.y / TILE_SIZE) * cell;
@@ -5876,14 +6479,16 @@ function animate(now) {
     const activeUd = activeBox.char.userData;
     const isPreviewHutao = !!(activeUd && activeUd.isHutao3D && typeof BRHutao3D === 'object' && typeof BRHutao3D.updateInstance === 'function');
     const isPreviewNahida = !!(activeUd && activeUd.isNahida3D && typeof BRNahida3D === 'object' && typeof BRNahida3D.updateInstance === 'function');
-    if (isPreviewHutao || isPreviewNahida) {
+    const isPreviewSpiderman = !!(activeUd && activeUd.isSpiderman3D && typeof BRSpiderman3D === 'object' && typeof BRSpiderman3D.updateInstance === 'function');
+    if (isPreviewHutao || isPreviewNahida || isPreviewSpiderman) {
       activeBox.char.position.y = 0;
-      const modelApi = isPreviewNahida ? BRNahida3D : BRHutao3D;
+      const modelApi = isPreviewSpiderman ? BRSpiderman3D : (isPreviewNahida ? BRNahida3D : BRHutao3D);
       modelApi.updateInstance(activeBox.char, dt, t, {
         moving: false,
         speed: 0,
         yaw: activeBox.angle,
         yawVel: activeBox.dragging ? previewYawVel : 0.48,
+        holdItem: false,
         isPreview: true,
         lowGraphics: !!userSettings.lowLatency
       });
@@ -6291,6 +6896,106 @@ function animate(now) {
     }
   }
 
+  // Hoạt ảnh đạn Tơ Nhện 3D Spider-Man (xoay tròn, 0 PointLight)
+  for (let i = activeWebShots3D.length - 1; i >= 0; i--) {
+    const ws = activeWebShots3D[i];
+    ws.elapsed += dt;
+    const step = Math.min(ws.speed * dt, ws.range - ws.traveled);
+    const fx = -Math.sin(ws.yaw), fy = -Math.cos(ws.yaw);
+    ws.x += fx * step;
+    ws.y += fy * step;
+    ws.traveled += step;
+    ws.mesh.position.set(ws.x * WORLD_SCALE, ws.baseY, ws.y * WORLD_SCALE);
+    if (ws.mesh.userData && ws.mesh.userData.spinGroup) {
+      ws.mesh.userData.spinGroup.rotation.z += dt * 16;
+    }
+    if (ws.traveled >= ws.range || ws.elapsed > 2.2) {
+      scene.remove(ws.mesh);
+      disposeObject3D(ws.mesh);
+      activeWebShots3D.splice(i, 1);
+    }
+  }
+
+  // Hoạt ảnh vết tơ nhện dính tường / mục tiêu (~1.15s, 0 PointLight)
+  for (let i = activeWebSplats3D.length - 1; i >= 0; i--) {
+    const sp = activeWebSplats3D[i];
+    sp.elapsed += dt;
+    const p = Math.min(1, sp.elapsed / sp.duration);
+    const fade = p > 0.65 ? Math.max(0, 1 - (p - 0.65) / 0.35) : 1;
+    if (sp.mesh.userData) {
+      sp.mesh.userData.silkMat.opacity = 0.92 * fade;
+      sp.mesh.userData.outerMat.opacity = 0.78 * fade;
+    }
+    if (p >= 1) {
+      scene.remove(sp.mesh);
+      disposeObject3D(sp.mesh);
+      activeWebSplats3D.splice(i, 1);
+    }
+  }
+
+  // Hoạt ảnh sợi dây tơ kéo 3D (Spider-Man -> tường hoặc -> Người Chạy đang bị kéo, 0 PointLight)
+  const webTmpFrom = new THREE.Vector3(), webTmpTo = new THREE.Vector3();
+  for (let i = activeWebTethers3D.length - 1; i >= 0; i--) {
+    const wt = activeWebTethers3D[i];
+    wt.elapsed += dt;
+    const fromP = renderPlayers.find(rp => rp.id === wt.fromId);
+    if (fromP) {
+      const spFrom = (wt.fromId === myId && localPlayer.initialized) ? localPlayer : (smoothPlayers[wt.fromId] || fromP);
+      const fy3 = getFloorHeight3D(spFrom.z || wt.z || 0, currentMapId);
+      const fYaw = (wt.fromId === myId) ? camYaw : (spFrom.yaw || fromP.yaw || 0);
+      // Xuất phát từ cổ tay/ngực phải Spider-Man
+      webTmpFrom.set(
+        spFrom.x * WORLD_SCALE + Math.cos(fYaw) * 0.24,
+        1.15 + fy3,
+        spFrom.y * WORLD_SCALE - Math.sin(fYaw) * 0.24
+      );
+    } else {
+      wt.elapsed = wt.duration;
+    }
+
+    if (wt.mode === 'pullHider' && wt.targetId) {
+      const tgtP = renderPlayers.find(rp => rp.id === wt.targetId);
+      if (tgtP) {
+        const spTgt = (wt.targetId === myId && localPlayer.initialized) ? localPlayer : (smoothPlayers[wt.targetId] || tgtP);
+        const ty3 = getFloorHeight3D(spTgt.z || wt.z || 0, currentMapId);
+        webTmpTo.set(spTgt.x * WORLD_SCALE, 1.05 + ty3, spTgt.y * WORLD_SCALE);
+      } else {
+        webTmpTo.set(wt.anchorX * WORLD_SCALE, 1.05 + wt.floorY, wt.anchorY * WORLD_SCALE);
+      }
+    } else {
+      webTmpTo.set(wt.anchorX * WORLD_SCALE, 1.25 + wt.floorY, wt.anchorY * WORLD_SCALE);
+    }
+
+    const len = webTmpFrom.distanceTo(webTmpTo);
+    if (len > 0.05) {
+      wt.mesh.position.copy(webTmpFrom).add(webTmpTo).multiplyScalar(0.5);
+      wt.mesh.lookAt(webTmpTo);
+      wt.mesh.scale.set(1, 1, len);
+    }
+    const p = Math.min(1, wt.elapsed / wt.duration);
+    const fade = p > 0.72 ? Math.max(0, 1 - (p - 0.72) / 0.28) : 1;
+    if (wt.mesh.userData) {
+      wt.mesh.userData.coreMat.opacity = 0.96 * fade;
+      wt.mesh.userData.sheenMat.opacity = 0.42 * fade;
+    }
+    if (wt.splat) {
+      wt.splat.lookAt(camera.position);
+      if (wt.splat.userData) {
+        wt.splat.userData.silkMat.opacity = 0.92 * fade;
+        wt.splat.userData.outerMat.opacity = 0.78 * fade;
+      }
+    }
+    if (wt.elapsed >= wt.duration) {
+      scene.remove(wt.mesh);
+      disposeObject3D(wt.mesh);
+      if (wt.splat) {
+        scene.remove(wt.splat);
+        disposeObject3D(wt.splat);
+      }
+      activeWebTethers3D.splice(i, 1);
+    }
+  }
+
   // Hoạt ảnh vụ nổ hạt vàng-ngọc 3D khi Totem Bất Tử kích hoạt (0 PointLight)
   for (let i = activeTotemBursts3D.length - 1; i >= 0; i--) {
     const tb = activeTotemBursts3D[i];
@@ -6348,7 +7053,19 @@ function animate(now) {
 
     const keyMask = ((keys['w'] || keys['arrowup']) ? 1 : 0) | ((keys['s'] || keys['arrowdown']) ? 2 : 0) | (keys['a'] ? 4 : 0) | (keys['d'] ? 8 : 0);
     const wasMoving = localPlayer.moving;
-    if (meObj.stunTimer > 0 && (meObj.role === 'seeker' || (meObj.role === 'hider' && meObj.status === 'alive'))) {
+    const hostMyPull = (isHost && hostRoom && hostRoom.players[myId] && hostRoom.players[myId].webPullState) ? hostRoom.players[myId] : null;
+    if (hostMyPull) {
+      localPlayer.x = hostMyPull.x; localPlayer.y = hostMyPull.y; localPlayer.z = hostMyPull.z || 0;
+      localPlayer.vx = hostMyPull.vx || 0; localPlayer.vy = hostMyPull.vy || 0;
+      localPlayer.moving = !!hostMyPull.moving;
+    } else if (!isHost && meObj.pulling) {
+      const pullLerp = Math.min(1, dt * 22);
+      localPlayer.x += (meObj.x - localPlayer.x) * pullLerp;
+      localPlayer.y += (meObj.y - localPlayer.y) * pullLerp;
+      localPlayer.z = meObj.z || 0;
+      localPlayer.vx = meObj.vx || 0; localPlayer.vy = meObj.vy || 0;
+      localPlayer.moving = true;
+    } else if (meObj.stunTimer > 0 && (meObj.role === 'seeker' || (meObj.role === 'hider' && meObj.status === 'alive'))) {
       localPlayer.moving = false;
       localPlayer.vx = 0; localPlayer.vy = 0;
     } else {
@@ -6392,9 +7109,12 @@ function animate(now) {
 
     if (isHost && hostRoom && hostRoom.players[myId] && hostRoom.players[myId].tpSeq === localPlayer.tpSeq) {
       const hp = hostRoom.players[myId];
-      hp.x = localPlayer.x; hp.y = localPlayer.y; hp.z = localPlayer.z || 0; hp.yaw = camYaw; hp.moving = localPlayer.moving;
-      hp.vx = localPlayer.moving ? localPlayer.vx : 0;
-      hp.vy = localPlayer.moving ? localPlayer.vy : 0;
+      if (!hp.webPullState) {
+        hp.x = localPlayer.x; hp.y = localPlayer.y; hp.z = localPlayer.z || 0; hp.moving = localPlayer.moving;
+        hp.vx = localPlayer.moving ? localPlayer.vx : 0;
+        hp.vy = localPlayer.moving ? localPlayer.vy : 0;
+      }
+      hp.yaw = camYaw;
       if (isInputEdge) {
         localPlayer.lastSentMoving = localPlayer.moving;
         localPlayer.lastSentDirX = curDirX;
@@ -6406,7 +7126,7 @@ function animate(now) {
     } else if (!isHost && guestNetSession && guestNetSession.isOpen()) {
       let nearPickup = false;
       if (now - (localPlayer.lastPickupCheckMs || 0) >= 140) {
-        if (meObj.role === 'hider' && meObj.status === 'alive' && !meObj.hasItem && !meObj.secretChar && !meObj.inMysteryRoom) {
+        if (meObj.role === 'hider' && meObj.status === 'alive' && !meObj.hasItem && !meObj.secretChar && !isSpidermanActive(meObj) && !meObj.inMysteryRoom) {
           for (let ii = 0; ii < renderItems.length; ii++) {
             if (isOnSameFloorBand(localPlayer.z, renderItems[ii].z) && Math.hypot(localPlayer.x - renderItems[ii].x, localPlayer.y - renderItems[ii].y) < 50) { nearPickup = true; break; }
           }
@@ -6558,8 +7278,9 @@ function animate(now) {
           const src = p.stunSource || 'sans';
           if (ud.stunEffectGroup.userData.lastSource !== src) {
             ud.stunEffectGroup.userData.lastSource = src;
-            ud.stunEffectGroup.userData.rMat1.color.setHex(src === 'knight' ? 0xa78bfa : (src === 'trap' ? 0xf43f5e : 0x38bdf8));
-            ud.stunEffectGroup.userData.rMat2.color.setHex(src === 'knight' ? 0xf5f3ff : (src === 'trap' ? 0xffe4e6 : 0xe0f2fe));
+            ud.stunEffectGroup.userData.rMat1.color.setHex(src === 'knight' ? 0xa78bfa : (src === 'trap' ? 0xf43f5e : (src === 'web' ? 0xe2e8f0 : 0x38bdf8)));
+            ud.stunEffectGroup.userData.rMat2.color.setHex(src === 'knight' ? 0xf5f3ff : (src === 'trap' ? 0xffe4e6 : (src === 'web' ? 0xf8fafc : 0xe0f2fe)));
+            if (ud.stunEffectGroup.userData.webWrap) ud.stunEffectGroup.userData.webWrap.visible = (src === 'web');
           }
           ud.stunEffectGroup.userData.ring1.rotation.z += dt * 5.2;
           ud.stunEffectGroup.userData.ring2.rotation.z -= dt * 6.4;
@@ -6618,7 +7339,8 @@ function animate(now) {
 
       const isModelHutao = !!(ud.isHutao3D && typeof BRHutao3D === 'object' && typeof BRHutao3D.updateInstance === 'function');
       const isModelNahida = !!(ud.isNahida3D && typeof BRNahida3D === 'object' && typeof BRNahida3D.updateInstance === 'function');
-      if (isModelHutao || isModelNahida) {
+      const isModelSpiderman = !!(ud.isSpiderman3D && typeof BRSpiderman3D === 'object' && typeof BRSpiderman3D.updateInstance === 'function');
+      if (isModelHutao || isModelNahida || isModelSpiderman) {
         let animSpeed = 0;
         let animYawVel = 0;
         if (typeof sp._prevAnimX === 'number' && typeof sp._prevAnimY === 'number' && typeof sp._prevAnimYaw === 'number' && sp._prevAnimTpSeq === p.tpSeq) {
@@ -6641,12 +7363,13 @@ function animate(now) {
         sp._prevAnimTpSeq = p.tpSeq;
         const fallbackSpeed = Math.hypot(sp.vx || p.vx || 0, sp.vy || p.vy || 0);
         const effSpeed = Math.max(animSpeed, p.moving ? fallbackSpeed : 0);
-        const modelApi = isModelNahida ? BRNahida3D : BRHutao3D;
+        const modelApi = isModelSpiderman ? BRSpiderman3D : (isModelNahida ? BRNahida3D : BRHutao3D);
         modelApi.updateInstance(entry.mesh, dt, t, {
           moving: !!(p.moving || effSpeed > 18),
           speed: effSpeed,
           yaw: sp.yaw,
           yawVel: animYawVel,
+          holdItem: !!(ud.handItem && ud.handItem.visible),
           isPreview: false,
           isSeeker: p.role === 'seeker',
           lowGraphics: !!userSettings.lowLatency

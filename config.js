@@ -40,6 +40,17 @@ const SHADE_SOUL_STUN_DURATION = 5;
 const SHADE_SOUL_RANGE = 1280;
 const SHADE_SOUL_SPEED = 780;
 const SHADE_SOUL_HIT_RADIUS = 56;
+const WEB_SHOT_COOLDOWN = 25;
+const WEB_SHOT_STUN_DURATION = 5;
+const WEB_SHOT_RANGE = 1100;
+const WEB_SHOT_SPEED = 900;
+const WEB_SHOT_HIT_RADIUS = 44;
+const WEB_PULL_COOLDOWN = 20;
+const WEB_PULL_MISS_COOLDOWN = 2.5;
+const WEB_PULL_RANGE = 1050;
+const WEB_PULL_SPEED = 760;
+const WEB_PULL_MAX_DURATION = 0.85;
+const WEB_PULL_HIT_RADIUS = 46;
 
 // Hệ thống sự kiện ngẫu nhiên (mỗi 45s sau khi sự kiện trước kết thúc)
 const EVENT_INTERVAL_SEC = 45;
@@ -70,7 +81,7 @@ const PLAYER_RADIUS = 15;
 const PREP_DURATION = 15;
 const FINAL_MINUTE_SEC = 60;
 const XRAY_CYCLE_SEC = XRAY_ON_SEC + XRAY_OFF_SEC;
-const GAME_VERSION = 38;
+const GAME_VERSION = 40;
 const ROOM_PREFIX = 'br35-';
 
 const SKINS = [
@@ -98,8 +109,9 @@ const SKINS = [
   { id: 'purple',    name: 'Tím Mộng',       hex: 0xa855f7, css: '#a855f7' },
   { id: 'indigo',    name: 'Tím Chàm',       hex: 0x6366f1, css: '#6366f1' },
   { id: 'brown',     name: 'Nâu Đất',        hex: 0x78350f, css: '#78350f' },
-  { id: 'hutao3d',   name: 'Hutao 3D',       hex: 0x5c2b29, css: 'linear-gradient(135deg,#3b1d1a,#b91c1c,#f59e0b)', isModelSkin: true },
-  { id: 'nahida3d',  name: 'Nahida 3D',      hex: 0x22c55e, css: 'linear-gradient(135deg,#064e3b,#16a34a,#bef264)', isModelSkin: true }
+  { id: 'hutao3d',     name: 'Hutao 3D',       hex: 0x5c2b29, css: 'linear-gradient(135deg,#3b1d1a,#b91c1c,#f59e0b)', isModelSkin: true },
+  { id: 'nahida3d',    name: 'Nahida 3D',      hex: 0x22c55e, css: 'linear-gradient(135deg,#064e3b,#16a34a,#bef264)', isModelSkin: true },
+  { id: 'spiderman3d', name: 'Spider-Man',     hex: 0xdc2626, css: 'linear-gradient(135deg,#991b1b,#dc2626,#1d4ed8)', isModelSkin: true, isPublic: true }
 ];
 
 const HATS = [

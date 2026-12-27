@@ -93,6 +93,9 @@
         if (p.stunTimer) { c.sn = p.stunTimer; if (p.stunSource && p.stunSource !== 'sans') c.ss = p.stunSource; }
         if (p.blasterCd) c.bc = p.blasterCd;
         if (p.shadeCd) c.shc = p.shadeCd;
+        if (p.webCd) c.wc = p.webCd;
+        if (p.pullCd) c.pc = p.pullCd;
+        if (p.pulling) c.plg = 1;
         if (p.boostTimer) c.bt = p.boostTimer;
         if (p.boostCd) c.bcd = p.boostCd;
         if (p.luckySpeed) c.ls = p.luckySpeed;
@@ -190,6 +193,9 @@
         stunSource: c.ss || 'sans',
         blasterCd: c.bc || 0,
         shadeCd: c.shc || 0,
+        webCd: c.wc || 0,
+        pullCd: c.pc || 0,
+        pulling: !!c.plg,
         boostTimer: c.bt || 0,
         boostCd: c.bcd || 0,
         luckySpeed: c.ls || 0,
@@ -1100,7 +1106,7 @@
           // NEVER overwrite guests[gid].brokerIdx with a discarded broker!
           if (guests[gid].brokerIdx === brokerIdx) {
             guests[gid].lastSeenMs = Date.now();
-            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 38, st: monoNow() } });
+            publishToGuestBroker(guests[gid], { hs: hostSessionId, k: 'welcome', p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 40, st: monoNow() } });
             if (cb.onGuestResync) cb.onGuestResync(gid);
           }
           return;
@@ -1138,7 +1144,7 @@
         publishToGuestBroker(g, {
           hs: hostSessionId,
           k: 'welcome',
-          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 38, st: monoNow() }
+          p: { id: gid, code, hostId: hostPeerId, ver: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 40, st: monoNow() }
         });
         updateHostBadge();
         cb.onGuestJoined && cb.onGuestJoined(gid, joinInfo);
