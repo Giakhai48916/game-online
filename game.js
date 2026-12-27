@@ -2177,7 +2177,7 @@ function syncPlayerMesh3D(p) {
       scene.remove(existing.mesh);
     }
     const charMesh = buildCharacterMesh(getSkinInfo(p.skin).hex, p.hat, p.role === 'seeker', true, secChar, p.skin);
-    charMesh.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    charMesh.traverse(o => { if (o.isMesh && !(o.userData && o.userData.__xray)) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(charMesh);
     playerMeshes[p.id] = { mesh: charMesh, skin: p.skin, hat: p.hat, role: p.role, secretChar: secChar, tagKey: '', nameTag: null };
   }
@@ -4625,7 +4625,7 @@ btnJoin.addEventListener('click', () => {
     name,
     skin: myCosmetics.skin,
     hat: myCosmetics.hat,
-    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 37
+    version: typeof GAME_VERSION !== 'undefined' ? GAME_VERSION : 38
   }, {
     onProgress: (text) => {
       setMenuLoading(true, text);
@@ -6476,8 +6476,10 @@ function animate(now) {
   const seekerXrayPulseOn = !!(meObj && meObj.role === 'seeker' && isFinalMinute && xrayActive);
   const mySeekerXrayOn = !!(meObj && meObj.role === 'seeker' && (meObj.seekerXray || 0) > 0);
   const myLuckyVisionOn = !!(meObj && (meObj.luckyVision || 0) > 0);
-  xraySilhouetteMat.opacity = 0.48 + Math.sin(t * 10) * 0.18;
-  exposedSilhouetteMat.opacity = 0.58 + Math.sin(t * 12) * 0.20;
+  xraySilhouetteMat.opacity = 0.42 + Math.sin(t * 10) * 0.14;
+  exposedSilhouetteMat.opacity = 0.50 + Math.sin(t * 12) * 0.16;
+  if (typeof xraySkinnedSilhouetteMat !== 'undefined') xraySkinnedSilhouetteMat.opacity = 0.28 + Math.sin(t * 10) * 0.10;
+  if (typeof exposedSkinnedSilhouetteMat !== 'undefined') exposedSkinnedSilhouetteMat.opacity = 0.36 + Math.sin(t * 12) * 0.12;
 
   fpFlashlight.visible = !!(meObj && meObj.role === 'hider' && meObj.status === 'alive' && meObj.hasItem);
   if (fpFlashlight.visible) fpFlashlight.position.y = -0.30 + (localPlayer.moving ? Math.sin(t * 12) * 0.015 : Math.sin(t * 2.2) * 0.005);
@@ -6653,6 +6655,11 @@ function animate(now) {
         ud.bodyGroup.position.y = Math.abs(Math.sin(t * 13)) * 0.12; ud.bodyGroup.rotation.z = Math.sin(t * 13) * 0.08;
         ud.leftLeg.rotation.x = Math.sin(t * 13) * 0.45; ud.rightLeg.rotation.x = -Math.sin(t * 13) * 0.45;
       } else { ud.bodyGroup.position.y = 0; ud.bodyGroup.rotation.z = 0; ud.leftLeg.rotation.x = 0; ud.rightLeg.rotation.x = 0; }
+      if (ud.xrayGroup && ud.xrayGroup.visible) {
+        if (ud.xrayLeftLeg && ud.leftLeg) ud.xrayLeftLeg.rotation.x = ud.leftLeg.rotation.x;
+        if (ud.xrayRightLeg && ud.rightLeg) ud.xrayRightLeg.rotation.x = ud.rightLeg.rotation.x;
+        if (ud.xraySpinWheel && ud.spinWheel) ud.xraySpinWheel.rotation.z = ud.spinWheel.rotation.z;
+      }
     }
   });
 

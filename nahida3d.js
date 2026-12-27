@@ -54,6 +54,11 @@
   // Skirt outer (18: 裙, outward winding) and inner green lining (19: 裙2, inward winding)
   // MUST render FrontSide so the coplanar green lining never bleeds over the white/gold dress!
   const FORCE_FRONT_SIDE_INDICES = new Set([18, 19]);
+  // Skip inner mouth (2: teeth, 3: mouth/tongue), flush face overlays (4..9: eyelid, brows,
+  // lashes, iris, sclera, sparkle), inner skirt lining (19: 裙2), and additive hair halo (22: 髮+).
+  // All outer silhouette parts (face, elf ears, hair, bangs/ponytail, leaf ornament, dress,
+  // shorts, trim, skin limbs/body, outer skirt, cape gold, leaf cape) are preserved 1:1.
+  const XRAY_SKIP_MAT_INDICES = new Set([2, 3, 4, 5, 6, 7, 8, 9, 19, 22]);
 
   // Singleton asset cache (parsed & built once, shared across all instances)
   let _assetPromise = null;
@@ -831,6 +836,7 @@
 
       subMeshes.push({
         matIndex: mi,
+        pmxIndex: mi,
         geometry: geo,
         material: mat,
         blinkTargetIdx,
@@ -1080,28 +1086,18 @@
     return g;
   }
 
-  function createSlimXrayGroup() {
-    if (typeof buildBodyParts === 'function' && typeof xraySilhouetteMat !== 'undefined') {
-      const xr = buildBodyParts(xraySilhouetteMat, 998);
-      xr.grp.scale.set(0.88, 0.88, 0.88);
-      xr.grp.visible = false;
-      return xr;
+  let _fallbackXraySkinnedMat = null;
+  function getInitialXraySkinnedMat() {
+    if (typeof xraySkinnedSilhouetteMat !== 'undefined' && xraySkinnedSilhouetteMat) {
+      return xraySkinnedSilhouetteMat;
     }
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xff263b, transparent: true, opacity: 0.56, depthTest: false, depthWrite: false
-    });
-    const grp = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.24, 1.02, 10), mat);
-    body.position.y = 0.65; body.renderOrder = 998;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.20, 12, 10), mat);
-    head.position.y = 1.32; head.renderOrder = 998;
-    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.055, 0.48, 8), mat);
-    legL.position.set(-0.13, 0.24, 0); legL.renderOrder = 998;
-    const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.055, 0.48, 8), mat);
-    legR.position.set(0.13, 0.24, 0); legR.renderOrder = 998;
-    grp.add(body, head, legL, legR);
-    grp.visible = false;
-    return { grp, leftLeg: legL, rightLeg: legR };
+    if (!_fallbackXraySkinnedMat) {
+      _fallbackXraySkinnedMat = new THREE.MeshBasicMaterial({
+        color: 0xff263b, transparent: true, opacity: 0.34,
+        depthTest: false, depthWrite: false, skinning: true, side: THREE.FrontSide
+      });
+    }
+    return _fallbackXraySkinnedMat;
   }
 
   // =========================================================================
@@ -1174,6 +1170,32 @@
     ud.bodyGroup.add(modelGroup);
     modelGroup.updateMatrixWorld(true);
 
+    // Build exact 1:1 live-skinned X-Ray silhouette sharing the live skeleton
+    if (ud.xrayGroup) {
+      const xrMat = getInitialXraySkinnedMat();
+      const xrayModelGroup = new THREE.Group();
+      xrayModelGroup.scale.setScalar(asset.scale);
+      xrayModelGroup.position.set(0, asset.groundOffsetY, 0);
+      for (let i = 0; i < asset.subMeshes.length; i++) {
+        const sm = asset.subMeshes[i];
+        const pmxIdx = sm.pmxIndex !== undefined ? sm.pmxIndex : sm.matIndex;
+        if (XRAY_SKIP_MAT_INDICES.has(pmxIdx)) continue;
+        const xrMesh = new THREE.SkinnedMesh(sm.geometry, xrMat);
+        xrMesh.frustumCulled = false;
+        xrMesh.castShadow = false;
+        xrMesh.receiveShadow = false;
+        xrMesh.renderOrder = 998;
+        xrMesh.userData.__xray = true;
+        xrMesh.userData.__sharedAssetGeo = true;
+        xrayModelGroup.add(xrMesh);
+        // Bind to the exact same live skeleton with identity bindMatrix (r128 safe)
+        xrMesh.bind(skeleton, identityBindMatrix);
+      }
+      ud.xrayGroup.add(xrayModelGroup);
+      ud.xrayGroup.userData.curMat = null;
+      ud.xrayGroup.userData.curMatMode = null;
+    }
+
     const chainStates = asset.rig.physicsChains.map((def) => ({
       def,
       seg: def.bones.map(() => ({ ax: 0, az: 0, vx: 0, vz: 0 }))
@@ -1233,8 +1255,8 @@
 
     let xrayGroup = null;
     if (includeXray) {
-      const xr = createSlimXrayGroup();
-      xrayGroup = xr.grp;
+      xrayGroup = new THREE.Group();
+      xrayGroup.visible = false;
       bodyGroup.add(xrayGroup);
     }
 
@@ -1674,6 +1696,7 @@
     }
     if (ud.xrayGroup) {
       ud.xrayGroup.traverse((c) => {
+        if (c.userData && c.userData.__sharedAssetGeo) return;
         if (c.geometry && typeof c.geometry.dispose === 'function') c.geometry.dispose();
       });
     }

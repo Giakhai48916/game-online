@@ -79,6 +79,9 @@
   const EYE_MAT_INDICES = new Set([8, 9, 10]);
   const FACE_MAT_INDICES = new Set([2, 3, 7, 11, 14]);
   const ALPHA_CUTOUT_MAT_INDICES = new Set([7, 10, 11, 13, 14]);
+  // Flush face detail overlays (brows, eyes, highlights, lashes, facial overlays)
+  // skipped from the X-Ray silhouette to avoid patchy alpha overdraw inside the head.
+  const XRAY_SKIP_MAT_INDICES = new Set([7, 8, 9, 10, 11, 13, 14]);
 
   // Singleton asset cache (parsed & built once, shared by all instances)
   let _assetPromise = null;
@@ -804,6 +807,7 @@
 
       subMeshes.push({
         matIndex: mi,
+        pmxIndex: mi,
         geometry: geo,
         material: mat,
         blinkTargetIdx,
@@ -1055,28 +1059,18 @@
     return g;
   }
 
-  function createSlimXrayGroup() {
-    if (typeof buildBodyParts === 'function' && typeof xraySilhouetteMat !== 'undefined') {
-      const xr = buildBodyParts(xraySilhouetteMat, 998);
-      xr.grp.scale.set(0.95, 0.96, 0.95);
-      xr.grp.visible = false;
-      return xr;
+  let _fallbackXraySkinnedMat = null;
+  function getInitialXraySkinnedMat() {
+    if (typeof xraySkinnedSilhouetteMat !== 'undefined' && xraySkinnedSilhouetteMat) {
+      return xraySkinnedSilhouetteMat;
     }
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xff263b, transparent: true, opacity: 0.56, depthTest: false, depthWrite: false
-    });
-    const grp = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.12, 10), mat);
-    body.position.y = 0.72; body.renderOrder = 998;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.20, 12, 10), mat);
-    head.position.y = 1.45; head.renderOrder = 998;
-    const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.55, 8), mat);
-    legL.position.set(-0.14, 0.28, 0); legL.renderOrder = 998;
-    const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.55, 8), mat);
-    legR.position.set(0.14, 0.28, 0); legR.renderOrder = 998;
-    grp.add(body, head, legL, legR);
-    grp.visible = false;
-    return { grp, leftLeg: legL, rightLeg: legR };
+    if (!_fallbackXraySkinnedMat) {
+      _fallbackXraySkinnedMat = new THREE.MeshBasicMaterial({
+        color: 0xff263b, transparent: true, opacity: 0.34,
+        depthTest: false, depthWrite: false, skinning: true, side: THREE.FrontSide
+      });
+    }
+    return _fallbackXraySkinnedMat;
   }
 
   // =========================================================================
@@ -1148,6 +1142,32 @@
     ud.bodyGroup.add(modelGroup);
     modelGroup.updateMatrixWorld(true);
 
+    // Build exact 1:1 live-skinned X-Ray silhouette sharing the live skeleton
+    if (ud.xrayGroup) {
+      const xrMat = getInitialXraySkinnedMat();
+      const xrayModelGroup = new THREE.Group();
+      xrayModelGroup.scale.setScalar(asset.scale);
+      xrayModelGroup.position.set(0, asset.groundOffsetY, 0);
+      for (let i = 0; i < asset.subMeshes.length; i++) {
+        const sm = asset.subMeshes[i];
+        const pmxIdx = sm.pmxIndex !== undefined ? sm.pmxIndex : sm.matIndex;
+        if (XRAY_SKIP_MAT_INDICES.has(pmxIdx)) continue;
+        const xrMesh = new THREE.SkinnedMesh(sm.geometry, xrMat);
+        xrMesh.frustumCulled = false;
+        xrMesh.castShadow = false;
+        xrMesh.receiveShadow = false;
+        xrMesh.renderOrder = 998;
+        xrMesh.userData.__xray = true;
+        xrMesh.userData.__sharedAssetGeo = true;
+        xrayModelGroup.add(xrMesh);
+        // Bind to the exact same live skeleton with identity bindMatrix (r128 safe)
+        xrMesh.bind(skeleton, identityBindMatrix);
+      }
+      ud.xrayGroup.add(xrayModelGroup);
+      ud.xrayGroup.userData.curMat = null;
+      ud.xrayGroup.userData.curMatMode = null;
+    }
+
     // Initialize physics state (2nd-order spring-damper per chain bone)
     const chainStates = asset.rig.physicsChains.map((def) => ({
       def,
@@ -1211,8 +1231,8 @@
 
     let xrayGroup = null;
     if (includeXray) {
-      const xr = createSlimXrayGroup();
-      xrayGroup = xr.grp;
+      xrayGroup = new THREE.Group();
+      xrayGroup.visible = false;
       bodyGroup.add(xrayGroup);
     }
 
@@ -1661,6 +1681,7 @@
     }
     if (ud.xrayGroup) {
       ud.xrayGroup.traverse((c) => {
+        if (c.userData && c.userData.__sharedAssetGeo) return;
         if (c.geometry && typeof c.geometry.dispose === 'function') c.geometry.dispose();
       });
     }

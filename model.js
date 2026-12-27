@@ -1,16 +1,85 @@
 const xraySilhouetteMat = new THREE.MeshBasicMaterial({
-  color: 0xff263b, transparent: true, opacity: 0.56, depthTest: false, depthWrite: false
+  color: 0xff263b, transparent: true, opacity: 0.42, depthTest: false, depthWrite: false,
+  side: THREE.FrontSide
 });
 const exposedSilhouetteMat = new THREE.MeshBasicMaterial({
-  color: 0xffb703, transparent: true, opacity: 0.66, depthTest: false, depthWrite: false
+  color: 0xffb703, transparent: true, opacity: 0.50, depthTest: false, depthWrite: false,
+  side: THREE.FrontSide
+});
+const xraySkinnedSilhouetteMat = new THREE.MeshBasicMaterial({
+  color: 0xff263b, transparent: true, opacity: 0.34, depthTest: false, depthWrite: false,
+  skinning: true, side: THREE.FrontSide
+});
+const exposedSkinnedSilhouetteMat = new THREE.MeshBasicMaterial({
+  color: 0xffb703, transparent: true, opacity: 0.42, depthTest: false, depthWrite: false,
+  skinning: true, side: THREE.FrontSide
 });
 
 function setXrayGroupMaterial(xrayGroup, mat) {
-  if (!xrayGroup || xrayGroup.userData.curMat === mat) return;
+  if (!xrayGroup) return;
+  const isExposed = (mat === exposedSilhouetteMat || mat === exposedSkinnedSilhouetteMat);
+  const mode = isExposed ? 'exposed' : 'xray';
+  if (xrayGroup.userData.curMatMode === mode) return;
+  xrayGroup.userData.curMatMode = mode;
   xrayGroup.userData.curMat = mat;
   xrayGroup.traverse(child => {
-    if (child.isMesh) child.material = mat;
+    if (child.isSkinnedMesh) {
+      child.material = isExposed ? exposedSkinnedSilhouetteMat : xraySkinnedSilhouetteMat;
+    } else if (child.isMesh) {
+      child.material = isExposed ? exposedSilhouetteMat : xraySilhouetteMat;
+    }
   });
+}
+
+function buildMatchedXrayFromGroup(sourceGroup, mat, renderOrder = 998, trackMap = {}) {
+  const rawExcludes = trackMap && trackMap.excludeSet ? trackMap.excludeSet : [];
+  const excludeSet = new Set(Array.isArray(rawExcludes) ? rawExcludes.filter(Boolean) : Array.from(rawExcludes).filter(Boolean));
+  const tracked = { grp: new THREE.Group(), leftLeg: null, rightLeg: null, spinWheel: null };
+
+  function cloneNode(src, dstParent) {
+    if (!src || !src.visible || excludeSet.has(src)) return;
+    if (src.userData && src.userData.__xray) return;
+    if (src.isSprite || src.isLight || src.isCamera || src.isLine || src.isPoints) return;
+
+    let clone = null;
+    if (src.isMesh && !src.isSkinnedMesh && src.geometry) {
+      clone = new THREE.Mesh(src.geometry, mat);
+      clone.renderOrder = renderOrder;
+      clone.castShadow = false;
+      clone.receiveShadow = false;
+      clone.userData.__sharedGeo = true;
+      clone.userData.__xray = true;
+    } else {
+      clone = new THREE.Group();
+    }
+
+    clone.position.copy(src.position);
+    clone.rotation.copy(src.rotation);
+    clone.scale.copy(src.scale);
+
+    if (trackMap) {
+      if (src === trackMap.leftLeg) tracked.leftLeg = clone;
+      if (src === trackMap.rightLeg) tracked.rightLeg = clone;
+      if (src === trackMap.spinWheel) tracked.spinWheel = clone;
+    }
+
+    if (src.children && src.children.length > 0) {
+      for (let i = 0; i < src.children.length; i++) {
+        cloneNode(src.children[i], clone);
+      }
+    }
+
+    if (clone.isMesh || clone.children.length > 0 || clone === tracked.leftLeg || clone === tracked.rightLeg || clone === tracked.spinWheel) {
+      dstParent.add(clone);
+    }
+  }
+
+  if (sourceGroup && sourceGroup.children) {
+    for (let i = 0; i < sourceGroup.children.length; i++) {
+      cloneNode(sourceGroup.children[i], tracked.grp);
+    }
+  }
+  return tracked;
 }
 
 function createTalismanTexture() {
@@ -1112,23 +1181,34 @@ function buildSansCharacterMesh(isSeeker = false, includeXray = false) {
     bodyGroup.add(handItem);
   }
 
+  const stunEffectGroup = createStunEffectGroup();
+  root.add(stunEffectGroup);
+
   let xrayGroup = null;
+  let xrayLeftLeg = null;
+  let xrayRightLeg = null;
   if (includeXray) {
-    const xr = buildBodyParts(xraySilhouetteMat, 998);
+    const xr = buildMatchedXrayFromGroup(bodyGroup, xraySilhouetteMat, 998, {
+      leftLeg,
+      rightLeg,
+      excludeSet: [handItem, sansEyeGlow, seekerAuraRing, stunEffectGroup]
+    });
     xrayGroup = xr.grp;
-    xrayGroup.scale.set(1.02, 0.96, 1.02);
+    xrayLeftLeg = xr.leftLeg;
+    xrayRightLeg = xr.rightLeg;
+    xrayGroup.position.set(0, 0, 0);
+    xrayGroup.scale.set(1.015, 1.01, 1.015);
     xrayGroup.visible = false;
     bodyGroup.add(xrayGroup);
   }
-
-  const stunEffectGroup = createStunEffectGroup();
-  root.add(stunEffectGroup);
 
   root.userData = {
     bodyGroup,
     leftLeg,
     rightLeg,
     xrayGroup,
+    xrayLeftLeg,
+    xrayRightLeg,
     handItem,
     spinWheel: null,
     seekerAuraRing,
@@ -1555,23 +1635,34 @@ function buildKnightCharacterMesh(isSeeker = false, includeXray = false) {
     bodyGroup.add(handItem);
   }
 
+  const stunEffectGroup = createStunEffectGroup();
+  root.add(stunEffectGroup);
+
   let xrayGroup = null;
+  let xrayLeftLeg = null;
+  let xrayRightLeg = null;
   if (includeXray) {
-    const xr = buildBodyParts(xraySilhouetteMat, 998);
+    const xr = buildMatchedXrayFromGroup(bodyGroup, xraySilhouetteMat, 998, {
+      leftLeg,
+      rightLeg,
+      excludeSet: [handItem, knightSoulGroup, seekerAuraRing, stunEffectGroup]
+    });
     xrayGroup = xr.grp;
-    xrayGroup.scale.set(1.0, 0.98, 1.0);
+    xrayLeftLeg = xr.leftLeg;
+    xrayRightLeg = xr.rightLeg;
+    xrayGroup.position.set(0, 0, 0);
+    xrayGroup.scale.set(1.015, 1.01, 1.015);
     xrayGroup.visible = false;
     bodyGroup.add(xrayGroup);
   }
-
-  const stunEffectGroup = createStunEffectGroup();
-  root.add(stunEffectGroup);
 
   root.userData = {
     bodyGroup,
     leftLeg,
     rightLeg,
     xrayGroup,
+    xrayLeftLeg,
+    xrayRightLeg,
     handItem,
     spinWheel: null,
     seekerAuraRing,
@@ -1632,21 +1723,34 @@ function buildCharacterMesh(skinHex, hatId, isSeeker, includeXray = false, secre
     body.grp.add(handItem);
   }
 
+  const stunEffectGroup = createStunEffectGroup();
+  root.add(stunEffectGroup);
+
   let xrayGroup = null;
+  let xrayLeftLeg = null;
+  let xrayRightLeg = null;
+  let xraySpinWheel = null;
   if (includeXray) {
-    const xr = buildBodyParts(xraySilhouetteMat, 998);
+    const xr = buildMatchedXrayFromGroup(body.grp, xraySilhouetteMat, 998, {
+      leftLeg: body.leftLeg,
+      rightLeg: body.rightLeg,
+      spinWheel,
+      excludeSet: [handItem, seekerAuraRing, stunEffectGroup]
+    });
     xrayGroup = xr.grp;
-    xrayGroup.scale.set(1.06, 1.03, 1.06);
+    xrayLeftLeg = xr.leftLeg;
+    xrayRightLeg = xr.rightLeg;
+    xraySpinWheel = xr.spinWheel;
+    xrayGroup.position.set(0, 0, 0);
+    xrayGroup.scale.set(1.015, 1.01, 1.015);
     xrayGroup.visible = false;
     body.grp.add(xrayGroup);
   }
 
-  const stunEffectGroup = createStunEffectGroup();
-  root.add(stunEffectGroup);
-
   root.userData = {
     bodyGroup: body.grp, leftLeg: body.leftLeg, rightLeg: body.rightLeg,
-    xrayGroup, handItem, spinWheel, seekerAuraRing, stunEffectGroup
+    xrayGroup, xrayLeftLeg, xrayRightLeg, xraySpinWheel,
+    handItem, spinWheel, seekerAuraRing, stunEffectGroup
   };
   return root;
 }
